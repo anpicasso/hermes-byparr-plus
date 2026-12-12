@@ -1,6 +1,6 @@
 # hermes-byparr-plus (plugin)
 
-A Hermes plugin that adds `byparr_exec` — model-written Python with full Playwright access to the Byparr browser served by a ByparrPlus instance over its WebSocket endpoint — plus a `tool_execution` middleware that keeps `web_extract` and `browser_exec` useful when a site answers them with error pages instead of content.
+A Hermes plugin that adds `byparr_exec` — model-written Python with full Playwright access through a ByparrPlus instance's WebSocket endpoint — plus a `tool_execution` middleware that keeps `web_extract` and `browser_exec` useful when a site answers them with error pages instead of content.
 
 This folder is the installable plugin, and the documentation below covers everything needed to use and configure it.
 
@@ -15,7 +15,7 @@ One `tool_execution` middleware, two modes, both fail-open (an error inside the 
 
 And the browsing tool itself:
 
-**`byparr_exec`** — model-written Python run as the body of an async function against the Byparr browser over Playwright's WebSocket protocol, with `browser/context/page` (raw Playwright objects) and helpers (`goto`, `click`, `fill`, `press`, `snapshot`, `evaluate`, `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`) pre-imported. The connection opens lazily (the first call wakes the browser via `GET /ws_endpoint`) and is reused across calls; calls are serialized; a timeout cancels the run; a reconnect is announced in the output because a fresh browser session has none of the earlier state. Complex tasks use the raw Playwright API directly — the helpers are ergonomics, not a boundary.
+**`byparr_exec`** — model-written Python run as the body of an async function against the browser session of your ByparrPlus instance, over Playwright's WebSocket protocol, with `browser/context/page` (raw Playwright objects) and helpers (`goto`, `click`, `fill`, `press`, `snapshot`, `evaluate`, `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`) pre-imported. The connection opens lazily (the first call wakes the browser via `GET /ws_endpoint`) and is reused across calls; calls are serialized; a timeout cancels the run; a reconnect is announced in the output because a fresh browser session has none of the earlier state. Complex tasks use the raw Playwright API directly — the helpers are ergonomics, not a boundary.
 
 ## Requirements
 

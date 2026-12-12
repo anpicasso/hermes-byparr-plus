@@ -1,4 +1,4 @@
-"""`byparr_exec`: run model-written Python against the Byparr browser session.
+"""`byparr_exec`: run model-written Python against the browser of a ByparrPlus instance.
 
 The code runs as the body of an async function inside a persistent background
 event loop, with Playwright objects pre-imported (`browser`, `context`, `page`)
