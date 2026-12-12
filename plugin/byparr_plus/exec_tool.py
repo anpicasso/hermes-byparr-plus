@@ -36,6 +36,8 @@ DEFAULT_TOOL_TIMEOUT_S = 180.0  # covers a 90s wake + a 60s connect, then some w
 SETTLE_TIMEOUT_S = 45.0        # `goto` waits this long for a page's own verification
                                # to settle (the served browser handles it); pages
                                # without one return in two evaluates
+MAX_PAGES_PER_SESSION = 6      # pages a session keeps: older ones are closed
+                               # (never the active one) with a note in the output
 
 RECONNECT_NOTE = (
     "note: fresh browser session — the connection was (re)established, so "
@@ -52,9 +54,11 @@ class _Session:
         self.context: Any = None
         self.page: Any = None
         self.playwright: Any = None
+        self.notes: list[str] = []   # session notes flushed into the tool output
 
     def _reset(self) -> None:
         self.browser = self.context = self.page = self.playwright = None
+        self.notes = []
 
     async def connect(self, server_url: str) -> bool:
         """Connect (or reconnect); True when a fresh context was created."""
@@ -220,6 +224,7 @@ def _namespace(state: _Session) -> dict[str, Any]:
         await page.goto(url)
         await _settle(page)
         state.page = page
+        await _trim_pages(state)
 
     async def wait_for(
         selector: str = "", state_name: str = "", timeout_ms: int = 30_000
@@ -234,6 +239,34 @@ def _namespace(state: _Session) -> dict[str, Any]:
         "snapshot": snapshot, "evaluate": evaluate, "screenshot": screenshot,
         "cookies": cookies, "tabs": tabs, "new_tab": new_tab, "wait_for": wait_for,
     }
+
+
+async def _trim_pages(state: _Session) -> None:
+    """Close the session's oldest pages beyond the cap; never the active one.
+
+    Pages accumulate when model code opens tabs without closing them (they
+    stay alive for the whole task - that is the persistence contract), and
+    heavy pages are what killed the container at the 3 GiB limit. The trim is
+    transparent: what was closed lands in the session notes, in the output.
+    """
+    try:
+        pages = list(state.context.pages)
+    except Exception:  # noqa: BLE001 - a dead context has nothing to trim
+        return
+    others = [p for p in pages if p is not state.page]
+    excess = others[: max(0, len(others) - (MAX_PAGES_PER_SESSION - 1))]
+    closed: list[str] = []
+    for page in excess:
+        try:
+            closed.append(str(getattr(page, "url", "") or "?")[:60])
+            await page.close()
+        except Exception:  # noqa: BLE001 - an already-dead page is fine
+            continue
+    if closed:
+        state.notes.append(
+            f"note: closed {len(closed)} old page(s) (cap {MAX_PAGES_PER_SESSION}): "
+            + "; ".join(closed)
+        )
 
 
 async def _settle(page: Any) -> None:
@@ -323,6 +356,9 @@ def byparr_exec(args: dict[str, Any], session_id: str = "") -> str:
         fresh_ns["print"] = _print
         exec(_body(code), fresh_ns)  # noqa: S102 - model-written code, same trust as browser_exec
         result = await fresh_ns["__byparr_body__"]()
+        if state.notes:
+            captured.extend(state.notes)
+            state.notes.clear()
         return {"output": "\n".join(captured), "result": result}
 
     try:

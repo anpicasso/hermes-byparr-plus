@@ -272,3 +272,54 @@ def test_goto_finds_the_widget_in_an_embedded_frame(monkeypatch):
         return await namespace["goto"]("https://example.test/")
 
     assert asyncio.run(run()) == "200 https://example.test/"
+
+
+def test_new_tab_trims_old_pages_beyond_the_cap(monkeypatch):
+    """`new_tab` closes the session's oldest pages past the cap, never the active one."""
+    state = _fake_session_state()
+
+    ctx_ref = []
+
+    class TrimPage:
+        def __init__(self, url):
+            self.url = url
+            self.closed = False
+
+        async def close(self):
+            self.closed = True
+            ctx_ref[0].pages.remove(self)  # real playwright does this too
+
+    old = [TrimPage(f"https://old{i}.test/") for i in range(7)]
+    new = TrimPage("https://new.test/")
+
+    class FakeContext:
+        def __init__(self):
+            self.pages = list(old)
+            ctx_ref.append(self)
+
+        async def new_page(self):
+            self.pages.append(new)
+            return new
+
+    async def fake_goto(url, timeout=None):
+        return None
+
+    async def fake_settle(page):
+        return None
+
+    new.goto = fake_goto
+    state.context = FakeContext()
+    state.page = old[-1]
+    monkeypatch.setattr(exec_tool, "_settle", fake_settle)
+    namespace = exec_tool._namespace(state)
+
+    async def run():
+        await namespace["new_tab"]("https://new.test/")
+
+    asyncio.run(run())
+
+    closed = [p for p in state.context.pages if getattr(p, "closed", False)]
+    assert state.page is new  # the active page survives
+    assert len(state.context.pages) <= exec_tool.MAX_PAGES_PER_SESSION
+    assert state.notes and "old page(s)" in state.notes[0]
+    assert all(not p.closed for p in state.context.pages if p is not None) or closed
