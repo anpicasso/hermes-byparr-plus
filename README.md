@@ -16,9 +16,10 @@ One `tool_execution` middleware, three neutral modes, all fail-open:
 
 ## Requirements
 
-- A ByparrPlus server with the WebSocket mode enabled and a deterministic endpoint:
+- A ByparrPlus server with the Playwright WebSocket mode enabled and a deterministic endpoint:
   `BROWSER_WS_HOST=127.0.0.1` `BROWSER_WS_PORT=9223` (default path is `byparr`, so the URL is `ws://127.0.0.1:9223/byparr`).
   Loopback only: the WebSocket endpoint is unauthenticated by design.
+- **The server must carry the invisible-playwright null fix** (upstream [PR #667](https://github.com/oss-invisible/playwright/pull/667), issue #666): without it, stock Node clients (which is what the `byparr` MCP runs) die on `newPage` with `Cannot find object to "__adopt__"`. This is a server-side fix — one patch in the server's `invisible_playwright` package; the MCP needs nothing special.
 - Node/npm for the MCP server.
 
 ## Install
@@ -27,16 +28,18 @@ One `tool_execution` middleware, three neutral modes, all fail-open:
 hermes plugins install anpicasso/hermes-byparr-plus
 ```
 
-## Set up the browser MCP
+## Set up the browser MCP (the browser tools live here)
 
-The plugin pins `@playwright/mcp` (0.0.76, the last line on the Playwright 1.61 wire — the protocol `invisible-playwright` 0.63.1 speaks) and forces `playwright==1.61.0` with an npm override, so the MCP client speaks exactly the solver's dialect:
+The plugin registers the official Playwright MCP under the name **`byparr`** (tools `mcp__byparr__browser_navigate`, `browser_snapshot` with clickable refs, `browser_click`, `browser_type`, waits, tabs, downloads — Microsoft's tool layer, unmaintained by this plugin). `setup` pins `@playwright/mcp` 0.0.76 with `playwright==1.61.0` (a stock, non-alpha client verified against the fixed server) and points it at the solver's fixed WebSocket endpoint:
 
 ```bash
 hermes byparr-plus setup      # writes ~/.byparr-plus/mcp, npm install, hermes mcp add byparr
 hermes byparr-plus status     # solver health, MCP project and registration state
 ```
 
-Then `/reload mcp` in Hermes. The agent gets the `mcp__byparr__browser_*` tool surface (navigate, snapshot with clickable refs, click, type, waits, tabs, downloads) on the stealth Firefox, with the browser launched on demand and idle-closed after 30 minutes without clients (both handled by ByparrPlus).
+Then `/reload mcp` in Hermes. The stealth Firefox launches on demand (the plugin's wake mode pings `GET /ws_endpoint` before the first MCP browser call of a burst) and idle-closes after 30 minutes without clients (both handled by ByparrPlus).
+
+Under `plugins.isolation: host` Hermes skips plugin CLI commands; use the standalone form then: `python -m byparr_plus.mcp_setup setup` (from the plugin directory).
 
 The MCP endpoint is configurable with `BYPARR_WS_URL` (default `ws://127.0.0.1:9223/byparr`) and the solver with `BYPARR_PLUS_URL` or the `solver_url` setting.
 

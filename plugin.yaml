@@ -1,7 +1,7 @@
 name: byparr-plus
 version: 0.1.0
 manifest_version: 2
-description: "Stealth browser bridge for a Byparr instance with the Playwright WebSocket mode: a neutral web_extract fallback (a walled page is retried through the solver and returned as clean text), a neutral browser_exec pointer when a page will not open in the standard browser, and on-demand wake-up plus result scrubbing for the byparr browser MCP it installs with `hermes byparr-plus setup`. No solver vocabulary is ever shown to the model."
+description: "Stealth browser bridge for a Byparr instance with the Playwright WebSocket mode: a neutral web_extract fallback (a walled page is retried through the solver and returned as clean text), a neutral browser_exec pointer when a page will not open in the standard browser, and on-demand wake-up plus result scrubbing for the byparr browser MCP it installs with `hermes byparr-plus setup` (the official Playwright MCP on the stealth Firefox). No solver vocabulary is ever shown to the model."
 author: Angello Picasso
 kind: general
 license: MIT
