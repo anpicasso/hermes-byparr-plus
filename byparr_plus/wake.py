@@ -19,7 +19,7 @@ from typing import Any
 
 _cached_until = 0.0
 
-WAKE_TIMEOUT_SECONDS = 180   # the first wake launches a whole browser
+WAKE_TIMEOUT_SECONDS = 90   # the first wake launches a whole browser
 LOAD_TIMEOUT_SECONDS = 240   # the solver owns the browser-side budget
 
 

@@ -1,7 +1,7 @@
 name: byparr-plus
 version: 0.1.0
 manifest_version: 2
-description: "Stealth browser bridge for a Byparr instance with the Playwright WebSocket mode: a neutral web_extract fallback (a walled page is retried through the solver and returned as clean text), a neutral browser_exec pointer when a page will not open in the standard browser, and on-demand wake-up plus result scrubbing for the byparr browser MCP it installs with `hermes byparr-plus setup` (the official Playwright MCP on the stealth Firefox). No solver vocabulary is ever shown to the model."
+description: "Stealth browser bridge for a Byparr instance with the Playwright WebSocket mode: a neutral web_extract fallback (a walled page is retried through the solver and returned as clean text), a neutral browser_exec pointer, and the byparr_exec tool — model-written Python with playwright helpers over the stealth Firefox. No solver vocabulary is ever shown to the model."
 author: Angello Picasso
 kind: general
 license: MIT
@@ -30,17 +30,7 @@ config_schema:
     type: bool
     default: true
     label: Neutral browser_exec pointer
-    description: "When a browser_exec result looks walled, replace it with a neutral error that points at the byparr browser tools. The interaction is never replayed in another browser."
-  wake_before_mcp:
-    type: bool
-    default: true
-    label: Wake the solver browser on MCP use
-    description: "Before any mcp__byparr__browser_* tool call, ping GET /ws_endpoint so the stealth browser is up on demand. Off means the MCP only works while something else has launched the browser."
-  wake_cache_seconds:
-    type: int
-    default: 30
-    label: Wake check cache
-    description: "Seconds a successful /ws_endpoint wake check is remembered before the next MCP browser tool call pings again."
+    description: "When a browser_exec result looks walled, replace it with a neutral error that points at byparr_exec. The interaction is never replayed in another browser."
   max_result_chars:
     type: int
     default: 20000

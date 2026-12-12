@@ -156,4 +156,4 @@ def test_exec_output_capture_and_result(monkeypatch):
     monkeypatch.setattr(exec_tool, "_namespace", lambda: {})
     out = exec_tool.byparr_exec({"code": "print('hi')\nprint(40 + 2)\nreturn 44"})
     assert json.loads(out) == {"output": "hi\n42", "result": 44}
-    assert executed == {"url": "http://127.0.0.1:8191", "timeout": 120.0}
+    assert executed == {"url": "http://127.0.0.1:8191", "timeout": 180.0}

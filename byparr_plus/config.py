@@ -13,8 +13,6 @@ DEFAULTS: Dict[str, Any] = {
     "solver_url": "http://127.0.0.1:8191",
     "auto_fallback": True,
     "nudge_on_walls": True,
-    "wake_before_mcp": True,
-    "wake_cache_seconds": 30,
     "max_result_chars": 20000,
 }
 

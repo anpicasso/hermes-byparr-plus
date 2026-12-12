@@ -8,12 +8,15 @@ helpers do not cover is written directly against the raw Playwright API.
 
 The WebSocket connection is opened lazily (waking the server with
 `GET /ws_endpoint`) and reused across calls; if the server closed it (idle
-sweep or restart), the next call reconnects. State lives in the loop thread;
-a tool call submits one coroutine and waits for its result.
+sweep or restart), the next call reconnects — and says so in its output, since
+the fresh browser has none of the earlier session's cookies or tabs. Calls are
+serialized through one lock (there is one shared page), a tool timeout cancels
+its coroutine, and state lives in the loop thread.
 """
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import threading
 import traceback
@@ -22,6 +25,12 @@ from typing import Any
 from . import wake
 
 DEFAULT_TIMEOUT_MS = 60_000
+DEFAULT_TOOL_TIMEOUT_S = 180.0  # covers a 90s wake + a 60s connect, then some work
+
+RECONNECT_NOTE = (
+    "note: fresh browser session — the connection was (re)established, so "
+    "cookies and tabs from earlier byparr_exec calls are gone."
+)
 
 
 class _Loop:
@@ -30,13 +39,14 @@ class _Loop:
     def __init__(self) -> None:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
-        self._lock = threading.Lock()
+        self._loop_lock = threading.Lock()
+        self._call_lock = threading.Lock()  # one shared page: one call at a time
         self.browser: Any = None
         self.context: Any = None
         self.page: Any = None
 
     def _ensure_loop(self) -> asyncio.AbstractEventLoop:
-        with self._lock:
+        with self._loop_lock:
             if self._loop is None:
                 self._loop = asyncio.new_event_loop()
                 self._thread = threading.Thread(
@@ -46,15 +56,29 @@ class _Loop:
             return self._loop
 
     def run(self, coro: Any, timeout_s: float) -> Any:
-        future = asyncio.run_coroutine_threadsafe(coro, self._ensure_loop())
-        return future.result(timeout=timeout_s)
+        """Run one coroutine to completion, serialized; cancel it on timeout."""
+        loop = self._ensure_loop()
+        with self._call_lock:
+            future = asyncio.run_coroutine_threadsafe(coro, loop)
+            try:
+                return future.result(timeout=timeout_s)
+            except concurrent.futures.TimeoutError:
+                future.cancel()  # stop the run before the next call can overlap it
+                raise TimeoutError(
+                    f"byparr_exec exceeded {timeout_s:g}s; the run was cancelled"
+                ) from None
 
-    async def connect(self, solver_url: str) -> None:
-        """Connect (or reconnect) to the solver's WebSocket browser."""
+    async def connect(self, solver_url: str) -> bool:
+        """Connect (or reconnect) to the solver's WebSocket browser.
+
+        Returns True when a fresh session was created — its state is empty.
+        """
         from playwright.async_api import async_playwright
 
         if self.browser is not None and self.browser.is_connected():
-            return
+            if self.page is None or self.page.is_closed():
+                self.page = await self.context.new_page()
+            return False
         wake.ensure_ws(solver_url)          # wakes the browser on first use
         endpoint = await _ws_endpoint(solver_url)
         pw = await async_playwright().start()
@@ -62,17 +86,30 @@ class _Loop:
         self.context = self.browser.contexts[0] if self.browser.contexts else await self.browser.new_context()
         pages = self.context.pages
         self.page = pages[0] if pages else await self.context.new_page()
+        return True
 
 
 _LOOP = _Loop()
+_settings: Any = None
+
+
+def configure(settings: Any) -> None:
+    """Share the middleware's plugin settings instead of building a second one."""
+    global _settings
+    _settings = settings
+
+
+def _solver_url() -> str:
+    from .config import Settings
+
+    return (_settings or Settings()).solver_url()
 
 
 async def _ws_endpoint(solver_url: str) -> str:
-    import json
     import urllib.request
 
     with urllib.request.urlopen(
-        solver_url.rstrip("/") + "/ws_endpoint", timeout=180
+        solver_url.rstrip("/") + "/ws_endpoint", timeout=90
     ) as resp:
         return json.loads(resp.read().decode("utf-8"))["wsEndpoint"]
 
@@ -145,23 +182,23 @@ def byparr_exec(args: dict[str, Any]) -> str:
     code = str(args.get("code") or "").strip()
     if not code:
         return json.dumps({"error": "code is required"})
-    timeout_s = float(args.get("timeout_s") or 120)
+    timeout_s = float(args.get("timeout_s") or DEFAULT_TOOL_TIMEOUT_S)
 
     async def _one() -> dict[str, Any]:
-        await _LOOP.connect(_solver_url())
-        fresh = _namespace()
-        fresh["page"] = _LOOP.page
-        fresh["context"] = _LOOP.context
-        fresh["browser"] = _LOOP.browser
-        fresh["asyncio"] = asyncio
-        captured: list[str] = []
+        fresh = await _LOOP.connect(_solver_url())
+        fresh_ns = _namespace()
+        fresh_ns["page"] = _LOOP.page
+        fresh_ns["context"] = _LOOP.context
+        fresh_ns["browser"] = _LOOP.browser
+        fresh_ns["asyncio"] = asyncio
+        captured: list[str] = [RECONNECT_NOTE] if fresh else []
 
         def _print(*values: object) -> None:
             captured.append(" ".join(str(v) for v in values))
 
-        fresh["print"] = _print
-        exec(_body(code), fresh)  # noqa: S102 - model-written code, same trust as browser_exec
-        result = await fresh["__byparr_body__"]()
+        fresh_ns["print"] = _print
+        exec(_body(code), fresh_ns)  # noqa: S102 - model-written code, same trust as browser_exec
+        result = await fresh_ns["__byparr_body__"]()
         return {"output": "\n".join(captured), "result": result}
 
     try:
@@ -171,9 +208,3 @@ def byparr_exec(args: dict[str, Any]) -> str:
             "error": f"{type(exc).__name__}: {exc}",
             "traceback": traceback.format_exc(limit=8),
         })
-
-
-def _solver_url() -> str:
-    from .config import Settings
-
-    return Settings().solver_url()

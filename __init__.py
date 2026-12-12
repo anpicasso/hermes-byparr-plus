@@ -1,15 +1,17 @@
 """Hermes plugin entry point for byparr-plus.
 
-Registers one tool_execution middleware with three neutral modes and the
-`hermes byparr-plus setup|status` CLI. It exposes no tools of its own: the
-browser tools come from the `byparr` MCP that `setup` installs.
+Registers one tool_execution middleware with two neutral modes, the
+`byparr_exec` tool, and the `hermes byparr-plus status` CLI. The browser
+surface is the `byparr_exec` tool itself; the Microsoft MCP route lives in
+git history (removed — see the README for why).
 """
 
 
 def register(ctx):
-    from .byparr_plus import middleware, mcp_setup, exec_tool
+    from .byparr_plus import exec_tool, middleware
 
     middleware.configure(ctx)
+    exec_tool.configure(middleware.current_settings())
     ctx.register_middleware("tool_execution", middleware.on_tool_execution)
     ctx.register_tool(
         name="byparr_exec",
@@ -34,17 +36,10 @@ def register(ctx):
                 "type": "object",
                 "properties": {
                     "code": {"type": "string"},
-                    "timeout_s": {"type": "number", "description": "Default 120."},
+                    "timeout_s": {"type": "number", "description": "Default 180."},
                 },
                 "required": ["code"],
             },
         },
         handler=exec_tool.byparr_exec,
-    )
-    ctx.register_cli_command(
-        "byparr-plus",
-        help="Stealth browser bridge: install the byparr browser MCP and check the solver",
-        setup_fn=mcp_setup.register_cli,
-        handler_fn=mcp_setup.dispatch,
-        description="Manage the byparr browser MCP and check the Byparr solver state",
     )

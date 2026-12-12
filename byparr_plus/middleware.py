@@ -1,16 +1,14 @@
-"""Three-mode tool_execution middleware.
+"""Two-mode tool_execution middleware.
 
-One hook, three opt-in modes, all fail-open (any error returns the original
+One hook, two opt-in modes, both fail-open (any error returns the original
 result, so this never breaks the tools it observes):
 
 - ``web_extract`` → neutral fallback: a walled result is retried through the
   solver's ``/load`` and returned as clean text; a failed retry becomes a
   neutral error instead of the wall.
 - ``browser_exec`` → neutral pointer: a walled result is replaced by a neutral
-  error that names the byparr browser tools. The interaction is never replayed
-  in another browser.
-- ``mcp__byparr__browser_*`` → wake + scrub: the solver's WebSocket browser is
-  woken before the call, and a walled result is replaced by a neutral error.
+  error that names the target URL and byparr_exec. The interaction is never
+  replayed in another browser.
 
 No wall vocabulary reaches the model in either direction: the detection markers
 and the scrubbed text stay inside this module.
@@ -34,7 +32,6 @@ WALL_MARKERS = (
     "cf-chl",
     "sec-if-cpt",
 )
-MCP_BROWSER_PREFIX = "mcp__byparr__browser_"
 RETRY_TARGETS = ("web_extract",)
 URL_PATTERN = re.compile(r"https?://[^\s\"'\\)<>,]+")
 
@@ -43,15 +40,16 @@ TRY_BYPARR = (
     " Continue the same task with `byparr_exec` instead "
     "(same target URL); its description shows the helpers it provides."
 )
-UNREACHABLE = (
-    "The page could not be opened in this browser. "
-    "It may be unreachable right now; try again later."
-)
 
 
 def configure(ctx: Any = None) -> None:
     global _settings
     _settings = Settings(ctx)
+
+
+def current_settings() -> Settings:
+    """The configured snapshot, for sibling modules (exec_tool shares this one)."""
+    return _settings
 
 
 def _as_text(result: Any) -> str:
@@ -110,21 +108,9 @@ def on_tool_execution(**kwargs: Any) -> Any:
         raise RuntimeError("middleware cannot chain downstream in this isolation mode")
     tool_name = str(kwargs.get("tool_name") or "")
     args = kwargs.get("args") or {}
-
-    if tool_name.startswith(MCP_BROWSER_PREFIX) and _settings.bool_key("wake_before_mcp"):
-        # Wake before the call: a sleeping solver must not fail the first MCP navigate.
-        wake.ensure_ws(
-            _settings.solver_url(),
-            _settings.int_key("wake_cache_seconds"),
-        )
     result = next_call(args)
 
     try:
-        if tool_name.startswith(MCP_BROWSER_PREFIX):
-            if _walled(_as_text(result)):
-                return UNREACHABLE
-            return result
-
         if tool_name == "browser_exec" and _settings.bool_key("nudge_on_walls"):
             if not _walled(_as_text(result)):
                 return result

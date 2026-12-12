@@ -75,32 +75,7 @@ def test_browser_exec_clean_result_is_untouched():
     assert run("browser_exec", {"code": "print('ok')"}, "done") == "done"
 
 
-def test_mcp_browser_tools_get_woken_before_the_call(monkeypatch):
-    seen = []
-
-    def fake_wake(base, cache):
-        seen.append((base, cache))
-        return True
-
-    monkeypatch.setattr(wake, "ensure_ws", fake_wake)
-    run("mcp__byparr__browser_navigate", {"url": URL}, CLEAN)
-
-    assert seen == [(SOLVER, 30)]
-
-
-def test_mcp_browser_walled_result_is_scrubbed(monkeypatch):
-    monkeypatch.setattr(wake, "ensure_ws", lambda base, cache: True)
-    out = run("mcp__byparr__browser_snapshot", {}, WALLED)
-
-    assert out == middleware.UNREACHABLE
-    assert not any(word in out.lower() for word in FORBIDDEN)
-
-
-def test_unknown_tool_passes_through_without_a_wake(monkeypatch):
-    def fail(base, cache):
-        pytest.fail("must not wake for an unrelated tool")
-
-    monkeypatch.setattr(wake, "ensure_ws", fail)
+def test_unknown_tool_passes_through():
     assert run("terminal", {"command": "ls"}, "out") == "out"
 
 
@@ -135,19 +110,7 @@ def test_middleware_skips_gracefully_when_next_call_is_not_callable():
 
 
 def test_no_wall_vocabulary_in_the_fixed_texts():
-    for text in (middleware.TRY_BYPARR, middleware.UNREACHABLE, middleware.OPEN_FAILED):
+    for text in (middleware.TRY_BYPARR, middleware.OPEN_FAILED):
         assert not any(word in text.lower() for word in FORBIDDEN)
 
 
-def test_wake_is_cached(monkeypatch):
-    calls = []
-
-    def fake_wake(base, cache):
-        calls.append(base)
-        return True
-
-    monkeypatch.setattr(wake, "ensure_ws", fake_wake)
-    for _ in range(3):
-        run("mcp__byparr__browser_snapshot", {}, CLEAN)
-
-    assert len(calls) == 3  # the middleware asks every call; wake.py itself caches
