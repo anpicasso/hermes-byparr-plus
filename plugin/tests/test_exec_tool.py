@@ -186,7 +186,7 @@ def test_release_session_drops_the_agents_state(monkeypatch):
 def test_goto_settles_a_verification_widget(monkeypatch):
     """`goto` waits for the page's own verification token before returning."""
     state = _fake_session_state()
-    answers = iter([True, "", True, "tok"])  # widget, no token yet, widget, token
+    answers = iter([True, "", True, "tok"])  # hint, token empty, hint, token lands
 
     async def fake_evaluate(js):
         return next(answers)
@@ -215,6 +215,28 @@ def test_goto_returns_at_once_when_the_page_has_no_widget(monkeypatch):
 
     state.page.evaluate = fake_evaluate
     monkeypatch.setattr(asyncio, "sleep", fail_sleep)
+    namespace = exec_tool._namespace(state)
+
+    async def run():
+        return await namespace["goto"]("https://example.test/")
+
+    assert asyncio.run(run()) == "200 https://example.test/"
+
+
+def test_goto_waits_out_the_widget_render_grace(monkeypatch):
+    """The input renders async after `load`: settle keeps polling until it lands."""
+    state = _fake_session_state()
+    # hint(yes) -> input(absent) -> token(none) -> loop -> hint -> input -> token
+    answers = iter([True, False, "", True, True, "tok"])
+
+    async def fake_evaluate(js):
+        return next(answers)
+
+    async def fake_sleep(_s):
+        return None
+
+    state.page.evaluate = fake_evaluate
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     namespace = exec_tool._namespace(state)
 
     async def run():

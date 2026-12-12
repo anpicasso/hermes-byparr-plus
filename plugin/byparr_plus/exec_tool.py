@@ -243,16 +243,17 @@ async def _settle(page: Any) -> None:
     `goto` just waits for the token (or for there being no widget) so model
     code never has to know a verification exists. Bounded: verification
     widgets that never settle still return to the model after SETTLE_TIMEOUT_S.
+    The widget check waits a grace window first: the Turnstile script renders
+    its input asynchronously after `load`, so the input is not in the DOM yet
+    at `goto`-return time. Pages that declare no widget return at once.
     """
     import time as _time
 
     deadline = _time.monotonic() + SETTLE_TIMEOUT_S
+    if not await page.evaluate(_WIDGET_HINT_EXPR):
+        return
     while _time.monotonic() < deadline:
         try:
-            if not await page.evaluate(
-                "!!document.querySelector('[name=cf-turnstile-response]')"
-            ):
-                return
             if await page.evaluate(
                 "document.querySelector('[name=cf-turnstile-response]')?.value || ''"
             ):
@@ -260,6 +261,13 @@ async def _settle(page: Any) -> None:
         except Exception:  # noqa: BLE001 - the page navigated mid-settle
             return
         await asyncio.sleep(1.0)
+
+
+_WIDGET_HINT_EXPR = (
+    "!!(document.querySelector('[name=cf-turnstile-response]')"
+    " || document.querySelector('.cf-turnstile')"
+    " || document.querySelector('script[src*=\"challenges.cloudflare.com\"]'))"
+)
 
 
 def _body(code: str) -> str:
