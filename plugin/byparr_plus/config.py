@@ -14,6 +14,7 @@ DEFAULTS: Dict[str, Any] = {
     "auto_fallback": True,
     "nudge_on_errors": True,
     "max_result_chars": 20000,
+    "max_pages_per_session": 5,
 }
 
 

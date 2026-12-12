@@ -320,6 +320,49 @@ def test_new_tab_trims_old_pages_beyond_the_cap(monkeypatch):
 
     closed = [p for p in state.context.pages if getattr(p, "closed", False)]
     assert state.page is new  # the active page survives
-    assert len(state.context.pages) <= exec_tool.MAX_PAGES_PER_SESSION
-    assert state.notes and "old page(s)" in state.notes[0]
-    assert all(not p.closed for p in state.context.pages if p is not None) or closed
+    assert len(state.context.pages) <= 5
+    assert state.notes and "reached the 5-page limit" in state.notes[0]
+    assert "await page.close()" in state.notes[0]
+    assert all(not p.closed for p in state.context.pages)
+
+
+def test_new_tab_warns_at_the_limit_once(monkeypatch):
+    """At the cap without closing anything, one note says the oldest pages will go."""
+    state = _fake_session_state()
+
+    class KeepPage:
+        url = "https://keep.test/"
+
+        async def goto(self, url, timeout=None):
+            return None
+
+        async def close(self):
+            raise AssertionError("nothing should close at exactly the cap")
+
+    pages = [KeepPage() for _ in range(4)]
+
+    class FakeContext:
+        def __init__(self):
+            self.pages = list(pages)
+
+        async def new_page(self):
+            page = KeepPage()
+            self.pages.append(page)
+            return page
+
+    async def fake_settle(page):
+        return None
+
+    state.context = FakeContext()
+    state.page = pages[-1]
+    monkeypatch.setattr(exec_tool, "_settle", fake_settle)
+    namespace = exec_tool._namespace(state)
+
+    async def run():
+        await namespace["new_tab"]("https://last.test/")
+
+    asyncio.run(run())
+
+    assert len(state.context.pages) == 5  # exactly at the cap, nothing closed
+    assert len(state.notes) == 1
+    assert "at the limit" in state.notes[0] and "oldest pages" in state.notes[0]

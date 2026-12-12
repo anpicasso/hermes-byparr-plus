@@ -36,8 +36,9 @@ DEFAULT_TOOL_TIMEOUT_S = 180.0  # covers a 90s wake + a 60s connect, then some w
 SETTLE_TIMEOUT_S = 45.0        # `goto` waits this long for a page's own verification
                                # to settle (the served browser handles it); pages
                                # without one return in two evaluates
-MAX_PAGES_PER_SESSION = 6      # pages a session keeps: older ones are closed
-                               # (never the active one) with a note in the output
+DEFAULT_MAX_PAGES = 5          # pages a session keeps (config: max_pages_per_session);
+                               # older ones are closed (never the active one) with
+                               # a note in the output
 
 RECONNECT_NOTE = (
     "note: fresh browser session — the connection was (re)established, so "
@@ -55,10 +56,12 @@ class _Session:
         self.page: Any = None
         self.playwright: Any = None
         self.notes: list[str] = []   # session notes flushed into the tool output
+        self.near_noted = False      # the at-the-limit note is said once
 
     def _reset(self) -> None:
         self.browser = self.context = self.page = self.playwright = None
         self.notes = []
+        self.near_noted = False
 
     async def connect(self, server_url: str) -> bool:
         """Connect (or reconnect); True when a fresh context was created."""
@@ -242,19 +245,27 @@ def _namespace(state: _Session) -> dict[str, Any]:
 
 
 async def _trim_pages(state: _Session) -> None:
-    """Close the session's oldest pages beyond the cap; never the active one.
+    """Close the session's oldest pages at the cap; never the active one.
 
     Pages accumulate when model code opens tabs without closing them (they
     stay alive for the whole task - that is the persistence contract), and
     heavy pages are what killed the container at the 3 GiB limit. The trim is
     transparent: what was closed lands in the session notes, in the output.
+    The cap is configurable (max_pages_per_session, default 5).
     """
+    from .config import Settings
+
+    cap = max(
+        1,
+        ((_settings or Settings()).int_key("max_pages_per_session"))
+        or DEFAULT_MAX_PAGES,
+    )
     try:
         pages = list(state.context.pages)
     except Exception:  # noqa: BLE001 - a dead context has nothing to trim
         return
     others = [p for p in pages if p is not state.page]
-    excess = others[: max(0, len(others) - (MAX_PAGES_PER_SESSION - 1))]
+    excess = others[: max(0, len(others) - (cap - 1))]
     closed: list[str] = []
     for page in excess:
         try:
@@ -264,8 +275,19 @@ async def _trim_pages(state: _Session) -> None:
             continue
     if closed:
         state.notes.append(
-            f"note: closed {len(closed)} old page(s) (cap {MAX_PAGES_PER_SESSION}): "
-            + "; ".join(closed)
+            f"note: you reached the {cap}-page limit for this session, so the "
+            "oldest pages were closed (they are gone - their cookies and state "
+            "went with them). If you want to choose which pages survive, close "
+            "the ones you no longer need yourself with `await page.close()` "
+            "before opening new ones. Closed now: " + "; ".join(closed)
+        )
+    elif len(pages) >= cap and not getattr(state, "near_noted", False):
+        state.near_noted = True
+        state.notes.append(
+            f"note: this session has {len(pages)} of {cap} pages open and is at "
+            "the limit - opening more will start closing the oldest pages "
+            "automatically. Close the ones you no longer need yourself ("
+            "`await page.close()`) if you want to choose which stay."
         )
 
 

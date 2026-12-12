@@ -38,6 +38,7 @@ hermes plugins install anpicasso/hermes-byparr-plus/plugin
 | `auto_fallback` | `true` | web_extract retry |
 | `nudge_on_errors` | `true` | browser_exec pointer |
 | `max_result_chars` | `20000` | How much of a result is scanned |
+| `max_pages_per_session` | `5` | Pages a `byparr_exec` session keeps open. Reaching the cap closes the oldest pages (never the active one) on the next `new_tab`, with a note in the output saying so; pages keep their state for the whole task, so unbounded accumulation is what can exhaust the browser container's memory. Raise it for tab-heavy tasks. |
 
 ## Under `plugins.isolation: host`
 
