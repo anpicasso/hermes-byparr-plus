@@ -1,6 +1,0 @@
-Sweep every frame for the widget hint, widen the script matcher
-
-The hint sweep now covers embedded form frames (Playwright evaluates
-cross-origin frames directly) and the China-hosted challenges domain;
-explicit-rendering SPAs that inject the api.js after load remain the
-documented ceiling (the next click waits them out).
