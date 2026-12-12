@@ -1,9 +1,9 @@
 """Hermes plugin entry point for byparr-plus.
 
 Registers one tool_execution middleware with two neutral modes, the
-`byparr_exec` tool, and the `hermes byparr-plus status` CLI. The browser
-surface is the `byparr_exec` tool itself; the Microsoft MCP route lives in
-git history (removed — see the README for why).
+`byparr_exec` tool, and the `on_session_end` hook that releases the calling
+agent's browsing session. The browser surface is the `byparr_exec` tool itself;
+the Microsoft MCP route lives in git history (removed — see the README for why).
 """
 
 
@@ -13,6 +13,7 @@ def register(ctx):
     middleware.configure(ctx)
     exec_tool.configure(middleware.current_settings())
     ctx.register_middleware("tool_execution", middleware.on_tool_execution)
+    ctx.register_hook("on_session_end", exec_tool.release_session)
     ctx.register_tool(
         name="byparr_exec",
         toolset="byparr",
@@ -28,9 +29,10 @@ def register(ctx):
                 "state_name=None). print() returns output; a returned value "
                 "lands in the result. Example: "
                 "await goto('https://example.com'); print(await snapshot()). "
-                "State persists across calls here (cookies, tabs, current "
-                "page): once a flow starts in this browser, finish it here "
-                "instead of switching to the standard browser mid-task."
+                "Each agent session gets its own browsing context (own "
+                "cookies and tabs), which persists across calls: once a flow "
+                "starts in this browser, finish it here instead of switching "
+                "to the standard browser mid-task."
             ),
             "parameters": {
                 "type": "object",

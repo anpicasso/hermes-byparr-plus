@@ -19,7 +19,7 @@ def test_exec_wraps_code_as_an_async_body():
     assert body == "async def __byparr_body__():\n    x = 1\n    result = x\n"
 
 
-def _fake_state(monkeypatch):
+def _fake_session_state():
     class FakePage:
         url = "https://example.test/"
 
@@ -60,14 +60,13 @@ def _fake_state(monkeypatch):
     class FakeBrowser:
         contexts = []
 
-    monkeypatch.setattr(exec_tool._LOOP, "browser", FakeBrowser())
-    monkeypatch.setattr(exec_tool._LOOP, "context", FakeContext())
-    monkeypatch.setattr(exec_tool._LOOP, "page", FakePage())
-    return exec_tool._namespace()
+    state = exec_tool._Session()
+    state.browser, state.context, state.page = FakeBrowser(), FakeContext(), FakePage()
+    return state
 
 
-def test_exec_namespace_has_helpers_and_raw_objects(monkeypatch):
-    namespace = _fake_state(monkeypatch)
+def test_exec_namespace_has_helpers_and_raw_objects():
+    namespace = exec_tool._namespace(_fake_session_state())
 
     expected = {
         "goto", "back", "click", "fill", "press", "snapshot", "evaluate",
@@ -80,8 +79,8 @@ def test_exec_namespace_has_helpers_and_raw_objects(monkeypatch):
         coroutine.close()
 
 
-def test_exec_helpers_run_against_the_loop_state(monkeypatch):
-    namespace = _fake_state(monkeypatch)
+def test_exec_helpers_run_against_the_session_state():
+    namespace = exec_tool._namespace(_fake_session_state())
 
     async def run_all():
         assert await namespace["goto"]("https://example.test/") == "200 https://example.test/"
@@ -94,10 +93,10 @@ def test_exec_helpers_run_against_the_loop_state(monkeypatch):
 
 
 def test_exec_reports_code_errors_instead_of_raising(monkeypatch):
-    async def fail_connect(url):
+    async def fail_connect(self, url):
         raise RuntimeError("solver down")
 
-    monkeypatch.setattr(exec_tool._LOOP, "connect", fail_connect)
+    monkeypatch.setattr(exec_tool._Session, "connect", fail_connect)
     out = json.loads(exec_tool.byparr_exec({"code": "await goto('https://x.test')"}))
     assert out["error"].startswith("RuntimeError: solver down")
     assert "traceback" in out
@@ -110,21 +109,11 @@ def test_exec_requires_code():
 def test_exec_result_is_a_json_string_for_hermes(monkeypatch):
     # Hermes's tool contract accepts strings or the multimodal envelope only
     # (tools/registry.py _normalize_handler_result): a dict lands as an error.
-    class FakeLoop:
-        browser = None
-        context = None
-        page = None
+    async def fake_connect(self, url):
+        return False
 
-        async def connect(self, url):
-            return None
-
-        def run(self, coro, timeout_s):
-            async def _wrap():
-                return await coro
-
-            return asyncio.run(_wrap())
-
-    monkeypatch.setattr(exec_tool, "_LOOP", FakeLoop())
+    monkeypatch.setattr(exec_tool._Session, "connect", fake_connect)
+    monkeypatch.setattr(exec_tool, "_namespace", lambda state: {})
     monkeypatch.setattr(exec_tool, "_server_url", lambda: "http://s")
     out = exec_tool.byparr_exec({"code": "return {'anything': True}"})
     assert isinstance(out, str)
@@ -134,26 +123,61 @@ def test_exec_result_is_a_json_string_for_hermes(monkeypatch):
 def test_exec_output_capture_and_result(monkeypatch):
     executed = {}
 
-    class FakeLoop:
-        browser = None
-        context = None
-        page = None
+    async def fake_connect(self, url):
+        executed["url"] = url
+        return False
 
-        async def connect(self, url):
-            executed["url"] = url
-            return None
+    real_run = exec_tool._run
 
-        def run(self, coro, timeout_s):
-            executed["timeout"] = timeout_s
+    def fake_run(state, coro, timeout_s):
+        executed["timeout"] = timeout_s
 
-            async def _wrap():
-                return await coro
+        async def _wrap():
+            return await coro
 
-            return asyncio.run(_wrap())
+        return asyncio.run(_wrap())
 
-    monkeypatch.setattr(exec_tool, "_LOOP", FakeLoop())
+    monkeypatch.setattr(exec_tool._Session, "connect", fake_connect)
+    monkeypatch.setattr(exec_tool, "_namespace", lambda state: {})
     monkeypatch.setattr(exec_tool, "_server_url", lambda: "http://127.0.0.1:8191")
-    monkeypatch.setattr(exec_tool, "_namespace", lambda: {})
+    monkeypatch.setattr(exec_tool, "_run", fake_run)
     out = exec_tool.byparr_exec({"code": "print('hi')\nprint(40 + 2)\nreturn 44"})
     assert json.loads(out) == {"output": "hi\n42", "result": 44}
     assert executed == {"url": "http://127.0.0.1:8191", "timeout": 180.0}
+
+
+def test_sessions_are_keyed_per_agent(monkeypatch):
+    """Each session id owns its own state; sessions without one share 'default'."""
+    calls: list[str] = []
+
+    async def fake_connect(self, url):
+        calls.append(id(self))
+        return False
+
+    monkeypatch.setattr(exec_tool._Session, "connect", fake_connect)
+    monkeypatch.setattr(exec_tool, "_namespace", lambda state: {})
+    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-a")
+    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-b")
+    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-a")
+
+    assert len(calls) == 3  # a fresh call reuses its session's connection
+    assert {"agent-a", "agent-b"} <= set(exec_tool._SESSIONS)
+    assert exec_tool._SESSIONS["agent-a"] is not exec_tool._SESSIONS["agent-b"]
+
+
+def test_release_session_drops_the_agents_state(monkeypatch):
+    released: list[str] = []
+
+    async def fake_release(self):
+        released.append("released")
+
+    monkeypatch.setattr(exec_tool._Session, "release", fake_release)
+    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-a")
+    assert "agent-a" in exec_tool._SESSIONS
+
+    exec_tool.release_session(session_id="agent-a")
+    assert "agent-a" not in exec_tool._SESSIONS
+    assert released == ["released"]
+
+    exec_tool.release_session(session_id="agent-a")  # gone: no-op, no error
+    assert released == ["released"]

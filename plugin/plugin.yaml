@@ -8,7 +8,8 @@ license: MIT
 tags: [byparr, browser, web-access, scraping, playwright]
 provides_tools:
   - byparr_exec
-provides_hooks: []
+provides_hooks:
+  - on_session_end
 provides_middleware:
   - tool_execution
 requires_env: []

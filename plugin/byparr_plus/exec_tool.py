@@ -1,17 +1,24 @@
 """`byparr_exec`: run model-written Python against the browser of a ByparrPlus instance.
 
-The code runs as the body of an async function inside a persistent background
+The code runs as the body of an async function inside one persistent background
 event loop, with Playwright objects pre-imported (`browser`, `context`, `page`)
 plus small helpers (`goto`, `click`, `fill`, `press`, `snapshot`, `evaluate`,
 `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`, `back`). Anything the
 helpers do not cover is written directly against the raw Playwright API.
 
-The WebSocket connection is opened lazily (waking the server with
-`GET /ws_endpoint`) and reused across calls; if the server closed it (idle
-sweep or restart), the next call reconnects — and says so in its output, since
-the fresh browser has none of the earlier session's cookies or tabs. Calls are
-serialized through one lock (there is one shared page), a tool timeout cancels
-its coroutine, and state lives in the loop thread.
+**One browsing session per agent.** Hermes injects the calling agent's
+`session_id` into tool handlers that declare it, and this tool keys its state on
+it: each session opens its own WebSocket connection (its own browser context —
+own cookies, own tabs) and holds it for the conversation. Two agents in the same
+gateway therefore never share or grab each other's page; different sessions run
+truly in parallel (one lock per session). A session's state is released by the
+`on_session_end` hook.
+
+The connection is opened lazily (waking the server with `GET /ws_endpoint`) and
+reused across the session's calls; if the server closed it (idle sweep or
+restart), the next call reconnects — and says so in its output, since the fresh
+context has none of the earlier cookies or tabs. Calls within one session are
+serialized; a tool timeout cancels that call's coroutine.
 """
 from __future__ import annotations
 
@@ -33,63 +40,118 @@ RECONNECT_NOTE = (
 )
 
 
-class _Loop:
-    """One background asyncio loop owning the Playwright connection and state."""
+class _Session:
+    """One agent's browsing session: its own WS connection, context and page."""
 
     def __init__(self) -> None:
-        self._loop: asyncio.AbstractEventLoop | None = None
-        self._thread: threading.Thread | None = None
-        self._loop_lock = threading.Lock()
-        self._call_lock = threading.Lock()  # one shared page: one call at a time
+        self.lock = threading.Lock()  # one shared page within the session
         self.browser: Any = None
         self.context: Any = None
         self.page: Any = None
+        self.playwright: Any = None
 
-    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
-        with self._loop_lock:
-            if self._loop is None:
-                self._loop = asyncio.new_event_loop()
-                self._thread = threading.Thread(
-                    target=self._loop.run_forever, daemon=True, name="byparr-exec-loop"
-                )
-                self._thread.start()
-            return self._loop
-
-    def run(self, coro: Any, timeout_s: float) -> Any:
-        """Run one coroutine to completion, serialized; cancel it on timeout."""
-        loop = self._ensure_loop()
-        with self._call_lock:
-            future = asyncio.run_coroutine_threadsafe(coro, loop)
-            try:
-                return future.result(timeout=timeout_s)
-            except concurrent.futures.TimeoutError:
-                future.cancel()  # stop the run before the next call can overlap it
-                raise TimeoutError(
-                    f"byparr_exec exceeded {timeout_s:g}s; the run was cancelled"
-                ) from None
+    def _reset(self) -> None:
+        self.browser = self.context = self.page = self.playwright = None
 
     async def connect(self, server_url: str) -> bool:
-        """Connect (or reconnect) to the server's WebSocket browser.
-
-        Returns True when a fresh session was created — its state is empty.
-        """
+        """Connect (or reconnect); True when a fresh context was created."""
         from playwright.async_api import async_playwright
 
         if self.browser is not None and self.browser.is_connected():
             if self.page is None or self.page.is_closed():
                 self.page = await self.context.new_page()
             return False
+        old_browser, old_pw = self.browser, self.playwright
+        self._reset()
         wake.ensure_ws(server_url)          # wakes the browser on first use
         endpoint = await _ws_endpoint(server_url)
-        pw = await async_playwright().start()
-        self.browser = await pw.firefox.connect(endpoint, timeout=DEFAULT_TIMEOUT_MS)
+        for stale in (old_browser, old_pw):
+            if stale is None:
+                continue
+            try:
+                await stale.close()
+            except Exception:  # noqa: BLE001 - a dead connection is already gone
+                pass
+        self.playwright = await async_playwright().start()
+        self.browser = await self.playwright.firefox.connect(endpoint, timeout=DEFAULT_TIMEOUT_MS)
         self.context = self.browser.contexts[0] if self.browser.contexts else await self.browser.new_context()
         pages = self.context.pages
         self.page = pages[0] if pages else await self.context.new_page()
         return True
 
+    async def release(self) -> None:
+        """Close this session's context and drop the WS connection."""
+        browser, pw = self.browser, self.playwright
+        self._reset()
+        for obj in (browser, pw):
+            if obj is None:
+                continue
+            try:
+                closer = getattr(obj, "close", None) or getattr(obj, "stop", None)
+                if closer is not None:
+                    await closer()
+            except Exception:  # noqa: BLE001 - a dead connection is already gone
+                pass
 
-_LOOP = _Loop()
+
+_SESSIONS: dict[str, _Session] = {}
+_SESSIONS_LOCK = threading.Lock()
+
+
+def get_session(key: str) -> _Session:
+    with _SESSIONS_LOCK:
+        state = _SESSIONS.get(key)
+        if state is None:
+            state = _SESSIONS[key] = _Session()
+        return state
+
+
+def close_session(key: str) -> None:
+    """Drop one session's connection (the `on_session_end` hook's cleanup)."""
+    with _SESSIONS_LOCK:
+        state = _SESSIONS.pop(key, None)
+    if state is not None:
+        _run(state, state.release(), timeout_s=30.0)
+
+
+def release_session(**kwargs: Any) -> None:
+    """`on_session_end` handler: release the ending session's browser state."""
+    key = str(kwargs.get("session_id") or "").strip()
+    if key:
+        close_session(key)
+
+
+_LOOP: asyncio.AbstractEventLoop | None = None
+_LOOP_LOCK = threading.Lock()
+_LOOP_THREAD: threading.Thread | None = None
+
+
+def _ensure_loop() -> asyncio.AbstractEventLoop:
+    global _LOOP, _LOOP_THREAD
+    with _LOOP_LOCK:
+        if _LOOP is None:
+            _LOOP = asyncio.new_event_loop()
+            _LOOP_THREAD = threading.Thread(
+                target=_LOOP.run_forever, daemon=True, name="byparr-exec-loop"
+            )
+            _LOOP_THREAD.start()
+        return _LOOP
+
+
+def _run(state: _Session, coro: Any, timeout_s: float) -> Any:
+    """Run one coroutine on the background loop, serialized per session."""
+    loop = _ensure_loop()
+    with state.lock:
+        future = asyncio.run_coroutine_threadsafe(coro, loop)
+        try:
+            return future.result(timeout=timeout_s)
+        except concurrent.futures.TimeoutError:
+            future.cancel()  # stop the run before the next call can overlap it
+            raise TimeoutError(
+                f"byparr_exec exceeded {timeout_s:g}s; the run was cancelled"
+            ) from None
+
+
 _settings: Any = None
 
 
@@ -114,10 +176,8 @@ async def _ws_endpoint(server_url: str) -> str:
         return json.loads(resp.read().decode("utf-8"))["wsEndpoint"]
 
 
-def _namespace() -> dict[str, Any]:
-    """The helpers the model code sees; all async, all bound to the loop state."""
-    state = _LOOP
-
+def _namespace(state: _Session) -> dict[str, Any]:
+    """The helpers the model code sees; all async, all bound to this session."""
     async def goto(url: str, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> str:
         response = await state.page.goto(url, timeout=timeout_ms)
         return f"{response.status} {response.url}" if response else "no response"
@@ -177,19 +237,24 @@ def _body(code: str) -> str:
     return f"async def __byparr_body__():\n{indented}\n"
 
 
-def byparr_exec(args: dict[str, Any]) -> str:
-    """Run one code block; return a JSON string (Hermes's tool result contract)."""
+def byparr_exec(args: dict[str, Any], session_id: str = "") -> str:
+    """Run one code block; return a JSON string (Hermes's tool result contract).
+
+    ``session_id`` arrives signature-inspected from Hermes's tool dispatcher
+    (#68318): one browsing session per agent.
+    """
     code = str(args.get("code") or "").strip()
     if not code:
         return json.dumps({"error": "code is required"})
     timeout_s = float(args.get("timeout_s") or DEFAULT_TOOL_TIMEOUT_S)
+    state = get_session(str(session_id or "default"))
 
     async def _one() -> dict[str, Any]:
-        fresh = await _LOOP.connect(_server_url())
-        fresh_ns = _namespace()
-        fresh_ns["page"] = _LOOP.page
-        fresh_ns["context"] = _LOOP.context
-        fresh_ns["browser"] = _LOOP.browser
+        fresh = await state.connect(_server_url())
+        fresh_ns = _namespace(state)
+        fresh_ns["page"] = state.page
+        fresh_ns["context"] = state.context
+        fresh_ns["browser"] = state.browser
         fresh_ns["asyncio"] = asyncio
         captured: list[str] = [RECONNECT_NOTE] if fresh else []
 
@@ -202,7 +267,7 @@ def byparr_exec(args: dict[str, Any]) -> str:
         return {"output": "\n".join(captured), "result": result}
 
     try:
-        return json.dumps(_LOOP.run(_one(), timeout_s))
+        return json.dumps(_run(state, _one(), timeout_s))
     except Exception as exc:  # noqa: BLE001 - the tool reports, never raises
         return json.dumps({
             "error": f"{type(exc).__name__}: {exc}",
