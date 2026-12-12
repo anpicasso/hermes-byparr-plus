@@ -33,11 +33,11 @@ def run(tool: str, args: dict, result, next_call=None):
 def test_web_extract_walled_retries_through_the_solver(monkeypatch):
     calls = []
 
-    def fake_load_text(base, url):
+    def fake_fetch_text(base, url):
         calls.append((base, url))
         return "Clean article text"
 
-    monkeypatch.setattr(wake, "load_text", fake_load_text)
+    monkeypatch.setattr(wake, "fetch_text", fake_fetch_text)
     out = run("web_extract", {"urls": [URL]}, WALLED)
 
     assert out == "Clean article text"
@@ -45,7 +45,7 @@ def test_web_extract_walled_retries_through_the_solver(monkeypatch):
 
 
 def test_web_extract_failed_retry_becomes_a_neutral_error(monkeypatch):
-    monkeypatch.setattr(wake, "load_text", lambda base, url: "")
+    monkeypatch.setattr(wake, "fetch_text", lambda base, url: "")
     out = run("web_extract", {"url": URL}, WALLED)
 
     assert OPEN_FAILED_MARKER in out
@@ -57,7 +57,7 @@ def test_web_extract_clean_result_is_untouched(monkeypatch):
     def fail(base, url):
         pytest.fail("must not retry a clean result")
 
-    monkeypatch.setattr(wake, "load_text", fail)
+    monkeypatch.setattr(wake, "fetch_text", fail)
     assert run("web_extract", {"urls": [URL]}, CLEAN) == CLEAN
 
 
@@ -83,7 +83,7 @@ def test_a_solver_failure_neutralizes_instead_of_leaking_the_wall(monkeypatch):
     def boom(base, url):
         raise RuntimeError("solver down")
 
-    monkeypatch.setattr(wake, "load_text", boom)
+    monkeypatch.setattr(wake, "fetch_text", boom)
     out = run("web_extract", {"url": URL}, WALLED)
 
     assert OPEN_FAILED_MARKER in out

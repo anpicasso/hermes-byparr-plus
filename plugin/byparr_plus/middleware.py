@@ -121,7 +121,7 @@ def on_tool_execution(**kwargs: Any) -> Any:
                 return result
             url = _url_in_args(args)
             try:
-                text = wake.load_text(_settings.server_url(), url) if url else ""
+                text = wake.fetch_text(_settings.server_url(), url) if url else ""
             except Exception:  # noqa: BLE001 - a dead server must not leak the raw error either
                 return _pointer_message(url)
             if text:
