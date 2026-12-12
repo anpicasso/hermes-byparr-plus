@@ -6,13 +6,15 @@ author: Angello Picasso
 kind: general
 license: MIT
 tags: [byparr, browser, web-access, scraping, playwright]
-provides_tools: []
+provides_tools:
+  - byparr_exec
 provides_hooks: []
 provides_middleware:
   - tool_execution
 requires_env: []
 requires_hermes: ">=0.21.4"
-pip_dependencies: []
+pip_dependencies:
+  - "playwright==1.61.0"
 config_schema:
   solver_url:
     type: str

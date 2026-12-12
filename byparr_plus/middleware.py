@@ -40,8 +40,8 @@ URL_PATTERN = re.compile(r"https?://[^\s\"'\\)<>,]+")
 
 OPEN_FAILED = "The page could not be opened in this browser session."
 TRY_BYPARR = (
-    " Continue with the `byparr` browser tools instead "
-    "(for example mcp__byparr__browser_navigate)."
+    " Continue the same task with `byparr_exec` instead "
+    "(same target URL); its description shows the helpers it provides."
 )
 UNREACHABLE = (
     "The page could not be opened in this browser. "

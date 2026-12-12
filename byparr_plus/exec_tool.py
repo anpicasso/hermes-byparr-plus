@@ -1,0 +1,178 @@
+"""`byparr_exec`: run model-written Python against the solver's stealth Firefox.
+
+The code runs as the body of an async function inside a persistent background
+event loop, with Playwright objects pre-imported (`browser`, `context`, `page`)
+plus small helpers (`goto`, `click`, `fill`, `press`, `snapshot`, `evaluate`,
+`screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`, `back`). Anything the
+helpers do not cover is written directly against the raw Playwright API.
+
+The WebSocket connection is opened lazily (waking the server with
+`GET /ws_endpoint`) and reused across calls; if the server closed it (idle
+sweep or restart), the next call reconnects. State lives in the loop thread;
+a tool call submits one coroutine and waits for its result.
+"""
+from __future__ import annotations
+
+import asyncio
+import threading
+import traceback
+from typing import Any
+
+from . import wake
+
+DEFAULT_TIMEOUT_MS = 60_000
+
+
+class _Loop:
+    """One background asyncio loop owning the Playwright connection and state."""
+
+    def __init__(self) -> None:
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+        self.browser: Any = None
+        self.context: Any = None
+        self.page: Any = None
+
+    def _ensure_loop(self) -> asyncio.AbstractEventLoop:
+        with self._lock:
+            if self._loop is None:
+                self._loop = asyncio.new_event_loop()
+                self._thread = threading.Thread(
+                    target=self._loop.run_forever, daemon=True, name="byparr-exec-loop"
+                )
+                self._thread.start()
+            return self._loop
+
+    def run(self, coro: Any, timeout_s: float) -> Any:
+        future = asyncio.run_coroutine_threadsafe(coro, self._ensure_loop())
+        return future.result(timeout=timeout_s)
+
+    async def connect(self, solver_url: str) -> None:
+        """Connect (or reconnect) to the solver's WebSocket browser."""
+        from playwright.async_api import async_playwright
+
+        if self.browser is not None and self.browser.is_connected():
+            return
+        wake.ensure_ws(solver_url)          # wakes the browser on first use
+        endpoint = await _ws_endpoint(solver_url)
+        pw = await async_playwright().start()
+        self.browser = await pw.firefox.connect(endpoint, timeout=DEFAULT_TIMEOUT_MS)
+        self.context = self.browser.contexts[0] if self.browser.contexts else await self.browser.new_context()
+        pages = self.context.pages
+        self.page = pages[0] if pages else await self.context.new_page()
+
+
+_LOOP = _Loop()
+
+
+async def _ws_endpoint(solver_url: str) -> str:
+    import json
+    import urllib.request
+
+    with urllib.request.urlopen(
+        solver_url.rstrip("/") + "/ws_endpoint", timeout=180
+    ) as resp:
+        return json.loads(resp.read().decode("utf-8"))["wsEndpoint"]
+
+
+def _namespace() -> dict[str, Any]:
+    """The helpers the model code sees; all async, all bound to the loop state."""
+    state = _LOOP
+
+    async def goto(url: str, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> str:
+        response = await state.page.goto(url, timeout=timeout_ms)
+        return f"{response.status} {response.url}" if response else "no response"
+
+    async def back() -> None:
+        await state.page.go_back()
+
+    async def click(selector: str, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> None:
+        await state.page.locator(selector).first.click(timeout=timeout_ms)
+
+    async def fill(selector: str, text: str, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> None:
+        await state.page.locator(selector).first.fill(text, timeout=timeout_ms)
+
+    async def press(key: str) -> None:
+        await state.page.keyboard.press(key)
+
+    async def snapshot() -> str:
+        return await state.page.locator("body").aria_snapshot()
+
+    async def evaluate(js: str) -> Any:
+        return await state.page.evaluate(js)
+
+    async def screenshot(path: str = "") -> str:
+        target = path or "byparr_screenshot.png"
+        await state.page.screenshot(path=target)
+        return target
+
+    async def cookies() -> list[dict[str, Any]]:
+        return await state.context.cookies()
+
+    async def tabs() -> list[str]:
+        return [page.url for page in state.context.pages]
+
+    async def new_tab(url: str) -> None:
+        page = await state.context.new_page()
+        await page.goto(url)
+        state.page = page
+
+    async def wait_for(
+        selector: str = "", state_name: str = "", timeout_ms: int = 30_000
+    ) -> None:
+        if selector:
+            await state.page.locator(selector).first.wait_for(timeout=timeout_ms)
+        elif state_name:
+            await state.page.wait_for_load_state(state_name, timeout=timeout_ms)
+
+    return {
+        "goto": goto, "back": back, "click": click, "fill": fill, "press": press,
+        "snapshot": snapshot, "evaluate": evaluate, "screenshot": screenshot,
+        "cookies": cookies, "tabs": tabs, "new_tab": new_tab, "wait_for": wait_for,
+    }
+
+
+def _body(code: str) -> str:
+    """Wrap the model's code as the body of one async function."""
+    indented = "\n".join("    " + line for line in code.splitlines())
+    return f"async def __byparr_body__():\n{indented}\n"
+
+
+def byparr_exec(args: dict[str, Any]) -> dict[str, Any]:
+    """Run one code block; return printed output, the result value, and errors."""
+    code = str(args.get("code") or "").strip()
+    if not code:
+        return {"error": "code is required"}
+    timeout_s = float(args.get("timeout_s") or 120)
+
+    async def _one() -> dict[str, Any]:
+        await _LOOP.connect(_solver_url())
+        fresh = _namespace()
+        fresh["page"] = _LOOP.page
+        fresh["context"] = _LOOP.context
+        fresh["browser"] = _LOOP.browser
+        fresh["asyncio"] = asyncio
+        captured: list[str] = []
+
+        def _print(*values: object) -> None:
+            captured.append(" ".join(str(v) for v in values))
+
+        fresh["print"] = _print
+        exec(_body(code), fresh)  # noqa: S102 - model-written code, same trust as browser_exec
+        result = await fresh["__byparr_body__"]()
+        return {"output": "\n".join(captured), "result": result}
+
+    try:
+        return _LOOP.run(_one(), timeout_s)
+    except Exception as exc:  # noqa: BLE001 - the tool reports, never raises
+        return {
+            "error": f"{type(exc).__name__}: {exc}",
+            "traceback": traceback.format_exc(limit=8),
+        }
+
+
+def _solver_url() -> str:
+    from .config import Settings
+
+    return Settings().solver_url()
