@@ -4,8 +4,8 @@ One hook, two opt-in modes, both fail-open (any error returns the original
 result, so this never breaks the tools it observes):
 
 - ``web_extract`` → retry: an error-page result is fetched once more through
-  the server's full-browser rendering (``/load``) and returned as text; a
-  failed retry becomes a plain open-failed error.
+  the server's one-shot solver endpoint (``/v1``, which waits out interstitial
+  pages) and returned as text; a failed retry becomes a plain open-failed error.
 - ``browser_exec`` → pointer: an error-page result is replaced by a plain
   error that names the target URL and byparr_exec; the interaction is never
   replayed in another browser.
