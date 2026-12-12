@@ -1,7 +1,7 @@
 name: byparr-plus
 version: 0.1.0
 manifest_version: 2
-description: "Firefox browser tools for Hermes: the byparr_exec tool (model-written Python with full Playwright access to a persistent Firefox served by a ByparrPlus instance) plus a tool_execution middleware that reroutes web_extract and browser_exec work to it when a site answers with error pages instead of content."
+description: "Byparr browser tools for Hermes: the byparr_exec tool (model-written Python with full Playwright access to the Byparr browser served by a ByparrPlus instance) plus a tool_execution middleware that reroutes web_extract and browser_exec work to it when a site answers with error pages instead of content."
 author: Angello Picasso
 kind: general
 license: MIT
