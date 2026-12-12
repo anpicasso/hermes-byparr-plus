@@ -158,3 +158,15 @@ def dispatch(args: object) -> int:
         print(f"unknown subcommand: {command}", file=sys.stderr)
         return 2
     return handler(args)
+
+
+if __name__ == "__main__":
+    # Standalone form: `python -m byparr_plus.mcp_setup setup` (used when
+    # plugins.isolation: host skips register_cli_command).
+    import argparse
+
+    _parser = argparse.ArgumentParser(
+        prog="byparr-plus-mcp", description="Install the byparr browser MCP"
+    )
+    register_cli(_parser)
+    sys.exit(dispatch(_parser.parse_args()))

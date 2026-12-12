@@ -7,7 +7,7 @@ browser tools come from the `byparr` MCP that `setup` installs.
 
 
 def register(ctx):
-    from byparr_plus import middleware, mcp_setup
+    from .byparr_plus import middleware, mcp_setup
 
     middleware.configure(ctx)
     ctx.register_middleware("tool_execution", middleware.on_tool_execution)
