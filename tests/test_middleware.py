@@ -123,6 +123,17 @@ def test_next_call_exception_propagates():
         run("browser_exec", {"code": "x"}, None, next_call=boom)
 
 
+def test_middleware_skips_gracefully_when_next_call_is_not_callable():
+    # plugins.isolation: host delivers next_call as an opaque placeholder; raising
+    # makes Hermes's chain skip the middleware (fail-open), returning would
+    # short-circuit every tool call (and tools/registry.py rejects None anyway).
+    with pytest.raises(RuntimeError, match="cannot chain downstream"):
+        middleware.on_tool_execution(
+            tool_name="web_extract", args={"urls": ["https://x.test"]},
+            next_call="not-a-callable",
+        )
+
+
 def test_no_wall_vocabulary_in_the_fixed_texts():
     for text in (middleware.TRY_BYPARR, middleware.UNREACHABLE, middleware.OPEN_FAILED):
         assert not any(word in text.lower() for word in FORBIDDEN)

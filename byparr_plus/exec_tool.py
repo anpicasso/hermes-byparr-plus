@@ -14,6 +14,7 @@ a tool call submits one coroutine and waits for its result.
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import traceback
 from typing import Any
@@ -139,11 +140,11 @@ def _body(code: str) -> str:
     return f"async def __byparr_body__():\n{indented}\n"
 
 
-def byparr_exec(args: dict[str, Any]) -> dict[str, Any]:
-    """Run one code block; return printed output, the result value, and errors."""
+def byparr_exec(args: dict[str, Any]) -> str:
+    """Run one code block; return a JSON string (Hermes's tool result contract)."""
     code = str(args.get("code") or "").strip()
     if not code:
-        return {"error": "code is required"}
+        return json.dumps({"error": "code is required"})
     timeout_s = float(args.get("timeout_s") or 120)
 
     async def _one() -> dict[str, Any]:
@@ -164,12 +165,12 @@ def byparr_exec(args: dict[str, Any]) -> dict[str, Any]:
         return {"output": "\n".join(captured), "result": result}
 
     try:
-        return _LOOP.run(_one(), timeout_s)
+        return json.dumps(_LOOP.run(_one(), timeout_s))
     except Exception as exc:  # noqa: BLE001 - the tool reports, never raises
-        return {
+        return json.dumps({
             "error": f"{type(exc).__name__}: {exc}",
             "traceback": traceback.format_exc(limit=8),
-        }
+        })
 
 
 def _solver_url() -> str:

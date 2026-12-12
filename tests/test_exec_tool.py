@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 from byparr_plus import exec_tool, middleware
 
@@ -97,13 +98,37 @@ def test_exec_reports_code_errors_instead_of_raising(monkeypatch):
         raise RuntimeError("solver down")
 
     monkeypatch.setattr(exec_tool._LOOP, "connect", fail_connect)
-    out = exec_tool.byparr_exec({"code": "await goto('https://x.test')"})
+    out = json.loads(exec_tool.byparr_exec({"code": "await goto('https://x.test')"}))
     assert out["error"].startswith("RuntimeError: solver down")
     assert "traceback" in out
 
 
 def test_exec_requires_code():
-    assert exec_tool.byparr_exec({}) == {"error": "code is required"}
+    assert json.loads(exec_tool.byparr_exec({})) == {"error": "code is required"}
+
+
+def test_exec_result_is_a_json_string_for_hermes(monkeypatch):
+    # Hermes's tool contract accepts strings or the multimodal envelope only
+    # (tools/registry.py _normalize_handler_result): a dict lands as an error.
+    class FakeLoop:
+        browser = None
+        context = None
+        page = None
+
+        async def connect(self, url):
+            return None
+
+        def run(self, coro, timeout_s):
+            async def _wrap():
+                return await coro
+
+            return asyncio.run(_wrap())
+
+    monkeypatch.setattr(exec_tool, "_LOOP", FakeLoop())
+    monkeypatch.setattr(exec_tool, "_solver_url", lambda: "http://s")
+    out = exec_tool.byparr_exec({"code": "return {'anything': True}"})
+    assert isinstance(out, str)
+    assert json.loads(out)["result"] == {"anything": True}
 
 
 def test_exec_output_capture_and_result(monkeypatch):
@@ -130,5 +155,5 @@ def test_exec_output_capture_and_result(monkeypatch):
     monkeypatch.setattr(exec_tool, "_solver_url", lambda: "http://127.0.0.1:8191")
     monkeypatch.setattr(exec_tool, "_namespace", lambda: {})
     out = exec_tool.byparr_exec({"code": "print('hi')\nprint(40 + 2)\nreturn 44"})
-    assert out == {"output": "hi\n42", "result": 44}
+    assert json.loads(out) == {"output": "hi\n42", "result": 44}
     assert executed == {"url": "http://127.0.0.1:8191", "timeout": 120.0}

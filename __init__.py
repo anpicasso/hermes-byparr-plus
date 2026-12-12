@@ -15,28 +15,29 @@ def register(ctx):
         name="byparr_exec",
         toolset="byparr",
         schema={
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string",
-                    "description": (
-                        "Python run as the body of an async function against the "
-                        "stealth Firefox (Playwright API). Pre-imported: browser, "
-                        "context, page (raw playwright objects — use the full API "
-                        "for anything else), and await-able helpers: goto(url) -> "
-                        "'200 url', back(), click(sel), fill(sel, text), press(key), "
-                        "snapshot() -> aria tree, evaluate(js), screenshot(path?), "
-                        "cookies(), tabs(), new_tab(url), wait_for(sel=None, "
-                        "state=None). print() returns output. Example: "
-                        "await goto('https://example.com'); print(await snapshot()). "
-                        "State persists across calls here (cookies, tabs, current "
-                        "page): once a flow starts in this browser, finish it here "
-                        "instead of switching to the standard browser mid-task."
-                    ),
+            "description": (
+                "Python run as the body of an async function against the "
+                "stealth Firefox (Playwright API). Pre-imported: browser, "
+                "context, page (raw playwright objects — use the full API "
+                "for anything else), and await-able helpers: goto(url) -> "
+                "'200 url', back(), click(sel), fill(sel, text), press(key), "
+                "snapshot() -> aria tree, evaluate(js), screenshot(path?), "
+                "cookies(), tabs(), new_tab(url), wait_for(selector=None, "
+                "state_name=None). print() returns output; a returned value "
+                "lands in the result. Example: "
+                "await goto('https://example.com'); print(await snapshot()). "
+                "State persists across calls here (cookies, tabs, current "
+                "page): once a flow starts in this browser, finish it here "
+                "instead of switching to the standard browser mid-task."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string"},
+                    "timeout_s": {"type": "number", "description": "Default 120."},
                 },
-                "timeout_s": {"type": "number", "description": "Default 120."},
+                "required": ["code"],
             },
-            "required": ["code"],
         },
         handler=exec_tool.byparr_exec,
     )

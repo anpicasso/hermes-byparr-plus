@@ -104,7 +104,10 @@ def on_tool_execution(**kwargs: Any) -> Any:
     """Wrap a tool call. Always call next_call exactly once; fail open."""
     next_call = kwargs.get("next_call")
     if not callable(next_call):
-        return None
+        # Under plugins.isolation: host the callback proxy delivers next_call as an
+        # opaque placeholder: raising makes Hermes's chain skip us and run the tool
+        # (skip-and-continue, hermes_cli/middleware.py) — returning would short-circuit it.
+        raise RuntimeError("middleware cannot chain downstream in this isolation mode")
     tool_name = str(kwargs.get("tool_name") or "")
     args = kwargs.get("args") or {}
 
