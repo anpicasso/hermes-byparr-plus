@@ -1,0 +1,8 @@
+Move the verification wait into the tooling, not the agent's code
+
+`byparr_exec`'s `goto` and `new_tab` now let a page's own verification settle
+(bounded, 45s) before returning, so model code never has to know one exists -
+the served browser resolves it in the background. And the `browser_exec`
+nudge now also fires on navigation-level failures (timeouts, unreachable
+egress), not only on wall pages, so the natural browser_exec-first flow
+hands off to byparr_exec when a page is simply not reachable locally.

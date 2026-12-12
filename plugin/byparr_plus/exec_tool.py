@@ -33,6 +33,9 @@ from . import wake
 
 DEFAULT_TIMEOUT_MS = 60_000
 DEFAULT_TOOL_TIMEOUT_S = 180.0  # covers a 90s wake + a 60s connect, then some work
+SETTLE_TIMEOUT_S = 45.0        # `goto` waits this long for a page's own verification
+                               # to settle (the served browser handles it); pages
+                               # without one return in two evaluates
 
 RECONNECT_NOTE = (
     "note: fresh browser session — the connection was (re)established, so "
@@ -180,6 +183,7 @@ def _namespace(state: _Session) -> dict[str, Any]:
     """The helpers the model code sees; all async, all bound to this session."""
     async def goto(url: str, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> str:
         response = await state.page.goto(url, timeout=timeout_ms)
+        await _settle(state.page)
         return f"{response.status} {response.url}" if response else "no response"
 
     async def back() -> None:
@@ -214,6 +218,7 @@ def _namespace(state: _Session) -> dict[str, Any]:
     async def new_tab(url: str) -> None:
         page = await state.context.new_page()
         await page.goto(url)
+        await _settle(page)
         state.page = page
 
     async def wait_for(
@@ -229,6 +234,32 @@ def _namespace(state: _Session) -> dict[str, Any]:
         "snapshot": snapshot, "evaluate": evaluate, "screenshot": screenshot,
         "cookies": cookies, "tabs": tabs, "new_tab": new_tab, "wait_for": wait_for,
     }
+
+
+async def _settle(page: Any) -> None:
+    """Let a page's own verification settle before the model code runs.
+
+    The served browser resolves it in the background (BROWSER_WS_AUTOSOLVE);
+    `goto` just waits for the token (or for there being no widget) so model
+    code never has to know a verification exists. Bounded: verification
+    widgets that never settle still return to the model after SETTLE_TIMEOUT_S.
+    """
+    import time as _time
+
+    deadline = _time.monotonic() + SETTLE_TIMEOUT_S
+    while _time.monotonic() < deadline:
+        try:
+            if not await page.evaluate(
+                "!!document.querySelector('[name=cf-turnstile-response]')"
+            ):
+                return
+            if await page.evaluate(
+                "document.querySelector('[name=cf-turnstile-response]')?.value || ''"
+            ):
+                return
+        except Exception:  # noqa: BLE001 - the page navigated mid-settle
+            return
+        await asyncio.sleep(1.0)
 
 
 def _body(code: str) -> str:

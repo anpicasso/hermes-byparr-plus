@@ -41,6 +41,16 @@ WALL_MARKERS = (
     "sec-if-cpt",
 )
 RETRY_TARGETS = ("web_extract",)
+# Navigation-level failures a local browser reports when a page is unreachable
+# from its own egress (the served browser egresses differently): nudge too.
+STUCK_MARKERS = (
+    "timeouterror",
+    "timeout 30000ms exceeded",
+    "timeout 60000ms exceeded",
+    "net::err_",
+    "ns_error_",
+    "err_connection",
+)
 URL_PATTERN = re.compile(r"https?://[^\s\"'\\)<>,]+")
 
 OPEN_FAILED = "The page could not be opened in this browser session."
@@ -74,6 +84,12 @@ def _as_text(result: Any) -> str:
 def _walled(text: str) -> bool:
     low = text.lower()[: _settings.int_key("max_result_chars")]
     return any(marker in low for marker in WALL_MARKERS)
+
+
+def _stuck(text: str) -> bool:
+    """Navigation-level failure (unreachable from this browser's egress)."""
+    low = text.lower()[: _settings.int_key("max_result_chars")]
+    return any(marker in low for marker in STUCK_MARKERS)
 
 
 def _url_in_args(args: Dict[str, Any]) -> str:
@@ -120,7 +136,7 @@ def on_tool_execution(**kwargs: Any) -> Any:
 
     try:
         if tool_name == "browser_exec" and _settings.bool_key("nudge_on_errors"):
-            if not _walled(_as_text(result)):
+            if not _walled(_as_text(result)) and not _stuck(_as_text(result)):
                 return result
             return _pointer_message(_url_in_args(args))
 

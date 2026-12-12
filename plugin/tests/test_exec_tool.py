@@ -181,3 +181,43 @@ def test_release_session_drops_the_agents_state(monkeypatch):
 
     exec_tool.release_session(session_id="agent-a")  # gone: no-op, no error
     assert released == ["released"]
+
+
+def test_goto_settles_a_verification_widget(monkeypatch):
+    """`goto` waits for the page's own verification token before returning."""
+    state = _fake_session_state()
+    answers = iter([True, "", True, "tok"])  # widget, no token yet, widget, token
+
+    async def fake_evaluate(js):
+        return next(answers)
+
+    async def fake_sleep(_s):
+        return None
+
+    state.page.evaluate = fake_evaluate
+    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    namespace = exec_tool._namespace(state)
+
+    async def run():
+        return await namespace["goto"]("https://example.test/")
+
+    assert asyncio.run(run()) == "200 https://example.test/"
+
+
+def test_goto_returns_at_once_when_the_page_has_no_widget(monkeypatch):
+    state = _fake_session_state()
+
+    async def fake_evaluate(js):
+        return False  # no verification widget on this page
+
+    async def fail_sleep(_s):
+        raise AssertionError("must not wait on a widgetless page")
+
+    state.page.evaluate = fake_evaluate
+    monkeypatch.setattr(asyncio, "sleep", fail_sleep)
+    namespace = exec_tool._namespace(state)
+
+    async def run():
+        return await namespace["goto"]("https://example.test/")
+
+    assert asyncio.run(run()) == "200 https://example.test/"

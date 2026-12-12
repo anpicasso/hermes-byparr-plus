@@ -152,3 +152,17 @@ def test_no_wall_vocabulary_in_the_fixed_texts():
         assert not any(word in text.lower() for word in FORBIDDEN)
 
 
+
+
+def test_browser_exec_stuck_navigation_also_nudges(monkeypatch):
+    """A page unreachable from the local egress (timeout) points at byparr_exec."""
+    stuck = "playwright._impl._errors.TimeoutError: Page.goto: Timeout 30000ms exceeded"
+    out = run("browser_exec", {"code": "new_tab(" + repr(URL) + ")"}, stuck)
+    assert OPEN_FAILED_MARKER in out
+    assert URL in out
+
+
+def test_browser_exec_clean_result_with_timeout_word_is_untouched():
+    """A page that merely MENTIONS a timeout is not a navigation failure."""
+    clean = "The page explains its request timeout policy. Done."
+    assert run("browser_exec", {"code": "print(page.content())"}, clean) == clean
