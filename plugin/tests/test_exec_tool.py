@@ -22,6 +22,7 @@ def test_exec_wraps_code_as_an_async_body():
 def _fake_session_state():
     class FakePage:
         url = "https://example.test/"
+        frames = []
 
         @property
         def first(self):
@@ -186,15 +187,25 @@ def test_release_session_drops_the_agents_state(monkeypatch):
 def test_goto_settles_a_verification_widget(monkeypatch):
     """`goto` waits for the page's own verification token before returning."""
     state = _fake_session_state()
-    answers = iter([True, "", True, "tok"])  # hint, token empty, hint, token lands
+    token = ["", "tok"]  # empty first, lands after the watcher solves it
 
-    async def fake_evaluate(js):
-        return next(answers)
+    class FakeFrame:
+        async def evaluate(self, js):
+            if "cf-turnstile-response" in js and "value" in js:
+                return token.pop(0)  # empty first, lands after the click
+            return True  # the hint: the page declares a widget
+
+    class FakePage:
+        frames = [FakeFrame()]
+
+        async def goto(self, url, timeout=None):
+            return type("R", (), {"status": 200, "url": url})()
+
+    state.page = FakePage()
 
     async def fake_sleep(_s):
         return None
 
-    state.page.evaluate = fake_evaluate
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
     namespace = exec_tool._namespace(state)
 
@@ -204,16 +215,24 @@ def test_goto_settles_a_verification_widget(monkeypatch):
     assert asyncio.run(run()) == "200 https://example.test/"
 
 
-def test_goto_returns_at_once_when_the_page_has_no_widget(monkeypatch):
+def test_goto_returns_at_once_when_no_frame_declares_a_widget(monkeypatch):
     state = _fake_session_state()
 
-    async def fake_evaluate(js):
-        return False  # no verification widget on this page
+    class FakeFrame:
+        async def evaluate(self, js):
+            return False  # no widget declared here
+
+    class FakePage:
+        frames = [FakeFrame()]
+
+        async def goto(self, url, timeout=None):
+            return type("R", (), {"status": 200, "url": url})()
+
+    state.page = FakePage()
 
     async def fail_sleep(_s):
-        raise AssertionError("must not wait on a widgetless page")
+        raise AssertionError("must not wait when no frame declares a widget")
 
-    state.page.evaluate = fake_evaluate
     monkeypatch.setattr(asyncio, "sleep", fail_sleep)
     namespace = exec_tool._namespace(state)
 
@@ -223,20 +242,30 @@ def test_goto_returns_at_once_when_the_page_has_no_widget(monkeypatch):
     assert asyncio.run(run()) == "200 https://example.test/"
 
 
-def test_goto_waits_out_the_widget_render_grace(monkeypatch):
-    """The input renders async after `load`: settle keeps polling until it lands."""
+def test_goto_finds_the_widget_in_an_embedded_frame(monkeypatch):
+    """The hint sweep covers child frames, not just the top document."""
     state = _fake_session_state()
-    # hint(yes) -> input(absent) -> token(none) -> loop -> hint -> input -> token
-    answers = iter([True, False, "", True, True, "tok"])
 
-    async def fake_evaluate(js):
-        return next(answers)
+    class MainFrame:
+        async def evaluate(self, js):
+            return False  # the form (and its widget) is embedded elsewhere
 
-    async def fake_sleep(_s):
-        return None
+    class FormFrame:
+        async def evaluate(self, js):
+            return "tok"  # already settled by the time we look
 
-    state.page.evaluate = fake_evaluate
-    monkeypatch.setattr(asyncio, "sleep", fake_sleep)
+    class FakePage:
+        frames = [MainFrame(), FormFrame()]
+
+        async def goto(self, url, timeout=None):
+            return type("R", (), {"status": 200, "url": url})()
+
+    state.page = FakePage()
+
+    async def fail_sleep(_s):
+        raise AssertionError("the token was already there")
+
+    monkeypatch.setattr(asyncio, "sleep", fail_sleep)
     namespace = exec_tool._namespace(state)
 
     async def run():

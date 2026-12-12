@@ -243,20 +243,22 @@ async def _settle(page: Any) -> None:
     `goto` just waits for the token (or for there being no widget) so model
     code never has to know a verification exists. Bounded: verification
     widgets that never settle still return to the model after SETTLE_TIMEOUT_S.
-    The widget check waits a grace window first: the Turnstile script renders
-    its input asynchronously after `load`, so the input is not in the DOM yet
-    at `goto`-return time. Pages that declare no widget return at once.
+    The widget hint is swept across every frame once at goto-return: the
+    Turnstile script renders its input asynchronously after `load`, so the
+    input may not be in the frame's DOM yet, but the declaring elements (the
+    `cf-turnstile` container or the challenges script) are present from HTML
+    parse - explicit-rendering SPAs that inject the script after `load` are
+    the documented ceiling (the model's next click waits them out anyway).
     """
     import time as _time
 
-    deadline = _time.monotonic() + SETTLE_TIMEOUT_S
-    if not await page.evaluate(_WIDGET_HINT_EXPR):
+    frame = await _widget_frame(page)
+    if frame is None:
         return
+    deadline = _time.monotonic() + SETTLE_TIMEOUT_S
     while _time.monotonic() < deadline:
         try:
-            if await page.evaluate(
-                "document.querySelector('[name=cf-turnstile-response]')?.value || ''"
-            ):
+            if await frame.evaluate(_TOKEN_EXPR):
                 return
         except Exception:  # noqa: BLE001 - the page navigated mid-settle
             return
@@ -266,8 +268,26 @@ async def _settle(page: Any) -> None:
 _WIDGET_HINT_EXPR = (
     "!!(document.querySelector('[name=cf-turnstile-response]')"
     " || document.querySelector('.cf-turnstile')"
-    " || document.querySelector('script[src*=\"challenges.cloudflare.com\"]'))"
+    " || document.querySelector('script[src*=\"challenges.cloudflare\"]'))"
 )
+_TOKEN_EXPR = (
+    "document.querySelector('[name=cf-turnstile-response]')?.value || ''"
+)
+
+
+async def _widget_frame(page: Any) -> Any:
+    """The frame that declares a Turnstile widget, or None.
+
+    Sweeps every frame once: the widget may live in an embedded form frame,
+    not the top document. Playwright evaluates cross-origin frames directly.
+    """
+    for frame in page.frames:
+        try:
+            if await frame.evaluate(_WIDGET_HINT_EXPR):
+                return frame
+        except Exception:  # noqa: BLE001 - a detached frame answers nothing
+            continue
+    return None
 
 
 def _body(code: str) -> str:
