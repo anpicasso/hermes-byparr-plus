@@ -2,7 +2,7 @@
 
 A Hermes plugin that bridges [ByparrPlus](https://github.com/anpicasso/ByparrPlus) — Byparr with a Playwright-WebSocket stealth browser — into the agent without ever showing solver vocabulary to the model.
 
-This folder is the installable plugin. The repository root's [README](../README.md) carries the full account of what the stack does and how to stand the server up.
+This folder is the installable plugin and the documentation below covers everything needed to use and configure it.
 
 **No tool description, error, or rewritten result ever contains the words *captcha*, *cloudflare*, *challenge*, *solver*, *bypass*, or *blocked*.** The model only ever sees "the page could not be opened; continue with `byparr_exec`". The neutral wording is deliberate: model providers are uneven about that vocabulary, and the plugin's contract with the model stays technical.
 
