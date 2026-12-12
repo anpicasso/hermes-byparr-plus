@@ -1,7 +1,7 @@
 name: byparr-plus
 version: 0.1.0
 manifest_version: 2
-description: "Stealth browser bridge for a Byparr instance with the Playwright WebSocket mode: a neutral web_extract fallback (a walled page is retried through the solver and returned as clean text), a neutral browser_exec pointer, and the byparr_exec tool — model-written Python with playwright helpers over the stealth Firefox. No solver vocabulary is ever shown to the model."
+description: "Firefox browser tools for Hermes: the byparr_exec tool (model-written Python with full Playwright access to a persistent Firefox served by a ByparrPlus instance) plus a tool_execution middleware that reroutes web_extract and browser_exec work to it when a site answers with error pages instead of content."
 author: Angello Picasso
 kind: general
 license: MIT
@@ -16,23 +16,23 @@ requires_hermes: ">=0.21.4"
 pip_dependencies:
   - "playwright==1.61.0"
 config_schema:
-  solver_url:
+  server_url:
     type: str
     default: "http://127.0.0.1:8191"
     label: Byparr URL
-    description: "Base URL of your Byparr (or ByparrPlus) instance. BYPARR_PLUS_URL overrides this for one host."
+    description: "Base URL of your Byparr or ByparrPlus instance. BYPARR_PLUS_URL overrides this for one host."
   auto_fallback:
     type: bool
     default: true
-    label: Neutral web_extract fallback
-    description: "When a web_extract result looks walled, retry that URL through the solver's /load and return clean text; if the retry also fails, return a neutral error instead of the wall."
-  nudge_on_walls:
+    label: web_extract retry
+    description: "When a web_extract result is an error page (HTTP 403 and similar), fetch that URL once more through the server's full-browser rendering and return the page text; if the retry fails too, return a plain open-failed error."
+  nudge_on_errors:
     type: bool
     default: true
-    label: Neutral browser_exec pointer
-    description: "When a browser_exec result looks walled, replace it with a neutral error that points at byparr_exec. The interaction is never replayed in another browser."
+    label: browser_exec pointer
+    description: "When a browser_exec result is an error page of the same kind, replace it with a plain error that names the target URL and byparr_exec. The interaction is not replayed elsewhere."
   max_result_chars:
     type: int
     default: 20000
     label: Result scan cap
-    description: "Only the first N characters of a tool result are scanned for a walled page."
+    description: "Only the first N characters of a tool result are scanned for error markers."

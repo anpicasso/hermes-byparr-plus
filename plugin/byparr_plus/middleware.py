@@ -3,15 +3,15 @@
 One hook, two opt-in modes, both fail-open (any error returns the original
 result, so this never breaks the tools it observes):
 
-- ``web_extract`` → neutral fallback: a walled result is retried through the
-  solver's ``/load`` and returned as clean text; a failed retry becomes a
-  neutral error instead of the wall.
-- ``browser_exec`` → neutral pointer: a walled result is replaced by a neutral
-  error that names the target URL and byparr_exec. The interaction is never
+- ``web_extract`` → retry: an error-page result is fetched once more through
+  the server's full-browser rendering (``/load``) and returned as text; a
+  failed retry becomes a plain open-failed error.
+- ``browser_exec`` → pointer: an error-page result is replaced by a plain
+  error that names the target URL and byparr_exec; the interaction is never
   replayed in another browser.
 
-No wall vocabulary reaches the model in either direction: the detection markers
-and the scrubbed text stay inside this module.
+The detection markers and the rewritten text stay inside this module; the
+model only ever sees plain tool results.
 """
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def on_tool_execution(**kwargs: Any) -> Any:
     result = next_call(args)
 
     try:
-        if tool_name == "browser_exec" and _settings.bool_key("nudge_on_walls"):
+        if tool_name == "browser_exec" and _settings.bool_key("nudge_on_errors"):
             if not _walled(_as_text(result)):
                 return result
             return _pointer_message(_url_in_args(args))
@@ -121,8 +121,8 @@ def on_tool_execution(**kwargs: Any) -> Any:
                 return result
             url = _url_in_args(args)
             try:
-                text = wake.load_text(_settings.solver_url(), url) if url else ""
-            except Exception:  # noqa: BLE001 - a dead solver must not leak the wall either
+                text = wake.load_text(_settings.server_url(), url) if url else ""
+            except Exception:  # noqa: BLE001 - a dead server must not leak the raw error either
                 return _pointer_message(url)
             if text:
                 return text

@@ -1,4 +1,4 @@
-"""Solver-side helpers for byparr-plus.
+"""Server-side helpers for byparr-plus.
 
 Both helpers are plain HTTP against the configured Byparr instance and both
 fail loudly to the caller (the middleware is what decides to fail open):
@@ -20,7 +20,7 @@ from typing import Any
 _cached_until = 0.0
 
 WAKE_TIMEOUT_SECONDS = 90   # the first wake launches a whole browser
-LOAD_TIMEOUT_SECONDS = 240   # the solver owns the browser-side budget
+LOAD_TIMEOUT_SECONDS = 240   # the server owns the browser-side budget
 
 
 def ensure_ws(base_url: str, cache_seconds: int = 30) -> bool:
@@ -40,7 +40,7 @@ def ensure_ws(base_url: str, cache_seconds: int = 30) -> bool:
 
 
 def load_text(base_url: str, url: str) -> str:
-    """One URL through POST /load; its extracted text, or "" when the solver fails."""
+    """One URL through POST /load; its extracted text, or "" when the server fails."""
     request = urllib.request.Request(
         base_url.rstrip("/") + "/load",
         data=json.dumps({"urls": [url]}).encode("utf-8"),

@@ -125,7 +125,7 @@ def test_exec_result_is_a_json_string_for_hermes(monkeypatch):
             return asyncio.run(_wrap())
 
     monkeypatch.setattr(exec_tool, "_LOOP", FakeLoop())
-    monkeypatch.setattr(exec_tool, "_solver_url", lambda: "http://s")
+    monkeypatch.setattr(exec_tool, "_server_url", lambda: "http://s")
     out = exec_tool.byparr_exec({"code": "return {'anything': True}"})
     assert isinstance(out, str)
     assert json.loads(out)["result"] == {"anything": True}
@@ -152,7 +152,7 @@ def test_exec_output_capture_and_result(monkeypatch):
             return asyncio.run(_wrap())
 
     monkeypatch.setattr(exec_tool, "_LOOP", FakeLoop())
-    monkeypatch.setattr(exec_tool, "_solver_url", lambda: "http://127.0.0.1:8191")
+    monkeypatch.setattr(exec_tool, "_server_url", lambda: "http://127.0.0.1:8191")
     monkeypatch.setattr(exec_tool, "_namespace", lambda: {})
     out = exec_tool.byparr_exec({"code": "print('hi')\nprint(40 + 2)\nreturn 44"})
     assert json.loads(out) == {"output": "hi\n42", "result": 44}

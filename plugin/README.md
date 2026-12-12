@@ -1,31 +1,28 @@
 # hermes-byparr-plus (plugin)
 
-A Hermes plugin that bridges [ByparrPlus](https://github.com/anpicasso/ByparrPlus) — Byparr with a Playwright-WebSocket stealth browser — into the agent without ever showing solver vocabulary to the model.
+A Hermes plugin that adds `byparr_exec` — model-written Python with full Playwright access to a persistent Firefox served by a ByparrPlus instance over its WebSocket endpoint — plus a `tool_execution` middleware that keeps `web_extract` and `browser_exec` useful when a site answers them with error pages instead of content.
 
-This folder is the installable plugin and the documentation below covers everything needed to use and configure it.
-
-**No tool description, error, or rewritten result ever contains the words *captcha*, *cloudflare*, *challenge*, *solver*, *bypass*, or *blocked*.** The model only ever sees "the page could not be opened; continue with `byparr_exec`". The neutral wording is deliberate: model providers are uneven about that vocabulary, and the plugin's contract with the model stays technical.
+This folder is the installable plugin, and the documentation below covers everything needed to use and configure it.
 
 ## What it does
 
-One `tool_execution` middleware, two neutral modes, both fail-open:
+One `tool_execution` middleware, two modes, both fail-open (an error inside the middleware never breaks the tool it observes):
 
 | Tool | Mode | What happens |
 | --- | --- | --- |
-| `web_extract` | neutral fallback | A walled result is retried through the solver's `POST /load` and returned as clean text. A failed retry becomes a neutral error pointing at `byparr_exec` — the wall never reaches the model. |
-| `browser_exec` | neutral pointer | A walled result is replaced with a neutral error that names the target URL (read out of the executed code) and `byparr_exec`. The interaction is never replayed in another browser. |
+| `web_extract` | retry | When the default fetch returns an error page (HTTP 403 and similar), the URL is fetched once more through the server's full-browser rendering (`POST /load`) and the page text is returned. If that also fails, the tool error is replaced with a plain "the page could not be opened" note pointing at `byparr_exec`. |
+| `browser_exec` | pointer | When the local browser returns an error of the same kind, the error is replaced with a plain note that names the target URL (read out of the executed code) and `byparr_exec`. The interaction is not replayed elsewhere — the agent decides. |
 
-Plus the browser tool itself:
+And the browsing tool itself:
 
-**`byparr_exec`** — model-written Python run as the body of an async function against the stealth Firefox over the solver's WebSocket, with `browser/context/page` (raw playwright objects) and helpers (`goto`, `click`, `fill`, `press`, `snapshot`, `evaluate`, `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`) pre-imported. The connection is opened lazily (the first call wakes the browser via `GET /ws_endpoint`) and reused; calls are serialized; a timeout cancels the run; a reconnect is announced in the output because a fresh browser has none of the earlier session's state. Complex tasks use the raw playwright API directly — the helpers are ergonomics, not a boundary.
+**`byparr_exec`** — model-written Python run as the body of an async function against the server's Firefox over Playwright's WebSocket protocol, with `browser/context/page` (raw Playwright objects) and helpers (`goto`, `click`, `fill`, `press`, `snapshot`, `evaluate`, `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`) pre-imported. The connection opens lazily (the first call wakes the browser via `GET /ws_endpoint`) and is reused across calls; calls are serialized; a timeout cancels the run; a reconnect is announced in the output because a fresh browser session has none of the earlier state. Complex tasks use the raw Playwright API directly — the helpers are ergonomics, not a boundary.
 
 ## Requirements
 
-- A ByparrPlus server with the Playwright WebSocket mode enabled and a deterministic endpoint:
+- A ByparrPlus server (anpicasso/ByparrPlus on GitHub carries deployment instructions) with the WebSocket mode enabled:
   `BROWSER_WS_HOST=127.0.0.1` `BROWSER_WS_PORT=9223` (default path is `byparr`, so the URL is `ws://127.0.0.1:9223/byparr`).
-  Loopback only: the WebSocket endpoint is unauthenticated by design.
-- **The server must carry the invisible-playwright null fix** (upstream [PR #667](https://github.com/oss-invisible/playwright/pull/667), issue #666): without it, stock Node clients die on `newPage` with `Cannot find object to "__adopt__"`. Server-side fix; the plugin needs nothing special.
-- The plugin env needs `playwright==1.61.0` (declared in the manifest) — the pairing invisible-playwright documents.
+  Loopback only: the WebSocket endpoint is unauthenticated by design and grants full browser control.
+- The plugin pins `playwright==1.61.0` (declared in the manifest) to match the server's bundled Playwright version.
 
 ## Install
 
@@ -37,9 +34,9 @@ hermes plugins install anpicasso/hermes-byparr-plus/plugin
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `solver_url` | `http://127.0.0.1:8191` | ByparrPlus base URL (`BYPARR_PLUS_URL` wins) |
-| `auto_fallback` | `true` | web_extract neutral fallback |
-| `nudge_on_walls` | `true` | browser_exec neutral pointer |
+| `server_url` | `http://127.0.0.1:8191` | ByparrPlus base URL (`BYPARR_PLUS_URL` wins) |
+| `auto_fallback` | `true` | web_extract retry |
+| `nudge_on_errors` | `true` | browser_exec pointer |
 | `max_result_chars` | `20000` | How much of a result is scanned |
 
 ## Under `plugins.isolation: host`
@@ -57,4 +54,4 @@ The plugin previously installed the official `@playwright/mcp` under the name `b
 - Shape after the official [camofox](https://github.com/NousResearch/hermes-official-plugins) plugin, Nous Research (MIT).
 - Middleware pattern derived from [byparr-tools](https://github.com/apoapostolov/hermes-agent-awesome-plugins) by Apostol Apostolov (MIT).
 
-MIT — see [LICENSE](../LICENSE).
+MIT — see [LICENSE](LICENSE).

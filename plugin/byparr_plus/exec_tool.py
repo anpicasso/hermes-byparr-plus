@@ -1,4 +1,4 @@
-"""`byparr_exec`: run model-written Python against the solver's stealth Firefox.
+"""`byparr_exec`: run model-written Python against the server's persistent Firefox.
 
 The code runs as the body of an async function inside a persistent background
 event loop, with Playwright objects pre-imported (`browser`, `context`, `page`)
@@ -68,8 +68,8 @@ class _Loop:
                     f"byparr_exec exceeded {timeout_s:g}s; the run was cancelled"
                 ) from None
 
-    async def connect(self, solver_url: str) -> bool:
-        """Connect (or reconnect) to the solver's WebSocket browser.
+    async def connect(self, server_url: str) -> bool:
+        """Connect (or reconnect) to the server's WebSocket browser.
 
         Returns True when a fresh session was created — its state is empty.
         """
@@ -79,8 +79,8 @@ class _Loop:
             if self.page is None or self.page.is_closed():
                 self.page = await self.context.new_page()
             return False
-        wake.ensure_ws(solver_url)          # wakes the browser on first use
-        endpoint = await _ws_endpoint(solver_url)
+        wake.ensure_ws(server_url)          # wakes the browser on first use
+        endpoint = await _ws_endpoint(server_url)
         pw = await async_playwright().start()
         self.browser = await pw.firefox.connect(endpoint, timeout=DEFAULT_TIMEOUT_MS)
         self.context = self.browser.contexts[0] if self.browser.contexts else await self.browser.new_context()
@@ -99,17 +99,17 @@ def configure(settings: Any) -> None:
     _settings = settings
 
 
-def _solver_url() -> str:
+def _server_url() -> str:
     from .config import Settings
 
-    return (_settings or Settings()).solver_url()
+    return (_settings or Settings()).server_url()
 
 
-async def _ws_endpoint(solver_url: str) -> str:
+async def _ws_endpoint(server_url: str) -> str:
     import urllib.request
 
     with urllib.request.urlopen(
-        solver_url.rstrip("/") + "/ws_endpoint", timeout=90
+        server_url.rstrip("/") + "/ws_endpoint", timeout=90
     ) as resp:
         return json.loads(resp.read().decode("utf-8"))["wsEndpoint"]
 
@@ -185,7 +185,7 @@ def byparr_exec(args: dict[str, Any]) -> str:
     timeout_s = float(args.get("timeout_s") or DEFAULT_TOOL_TIMEOUT_S)
 
     async def _one() -> dict[str, Any]:
-        fresh = await _LOOP.connect(_solver_url())
+        fresh = await _LOOP.connect(_server_url())
         fresh_ns = _namespace()
         fresh_ns["page"] = _LOOP.page
         fresh_ns["context"] = _LOOP.context

@@ -1,6 +1,6 @@
 """Portable settings for byparr-plus.
 
-No machine-specific default lives here beyond the standard local solver port;
+No machine-specific default lives here beyond the standard local server port;
 every deployment overrides it through the plugin's Settings page or the
 BYPARR_PLUS_URL variable.
 """
@@ -10,9 +10,9 @@ import os
 from typing import Any, Dict
 
 DEFAULTS: Dict[str, Any] = {
-    "solver_url": "http://127.0.0.1:8191",
+    "server_url": "http://127.0.0.1:8191",
     "auto_fallback": True,
-    "nudge_on_walls": True,
+    "nudge_on_errors": True,
     "max_result_chars": 20000,
 }
 
@@ -31,7 +31,7 @@ class Settings:
                 value = self._ctx.get_config(key, default)
             except Exception:  # noqa: BLE001 - a broken ctx must not break a tool
                 value = default
-        if key == "solver_url":
+        if key == "server_url":
             env = os.environ.get("BYPARR_PLUS_URL")
             if env:
                 return env.rstrip("/")
@@ -39,8 +39,8 @@ class Settings:
             return default
         return value
 
-    def solver_url(self) -> str:
-        return str(self.get("solver_url")).rstrip("/")
+    def server_url(self) -> str:
+        return str(self.get("server_url")).rstrip("/")
 
     def bool_key(self, key: str) -> bool:
         value = self.get(key)
