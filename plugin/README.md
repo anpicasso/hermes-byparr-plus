@@ -10,7 +10,7 @@ One `tool_execution` middleware, two modes, both fail-open (an error inside the 
 
 | Tool | Mode | What happens |
 | --- | --- | --- |
-| `web_extract` | retry | When the default fetch returns an error page (HTTP 403 and similar), the URL is fetched once more through the server's full-browser rendering (`POST /load`) and the page text is returned. If that also fails, the tool error is replaced with a plain "the page could not be opened" note pointing at `byparr_exec`. |
+| `web_extract` | retry | When the default fetch returns an error page (HTTP 403 and similar), the URL is fetched once more through the server's one-shot solver endpoint (`POST /v1`, which waits out interstitial pages) and the page text is returned. If that also fails, the tool error is replaced with a plain "the page could not be opened" note pointing at `byparr_exec`. |
 | `browser_exec` | pointer | When the local browser returns an error of the same kind, the error is replaced with a plain note that names the target URL (read out of the executed code) and `byparr_exec`. The interaction is not replayed elsewhere — the agent decides. |
 
 And the browsing tool itself:
