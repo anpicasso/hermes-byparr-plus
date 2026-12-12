@@ -28,7 +28,10 @@ def register(ctx):
                         "snapshot() -> aria tree, evaluate(js), screenshot(path?), "
                         "cookies(), tabs(), new_tab(url), wait_for(sel=None, "
                         "state=None). print() returns output. Example: "
-                        "await goto('https://example.com'); print(await snapshot())"
+                        "await goto('https://example.com'); print(await snapshot()). "
+                        "State persists across calls here (cookies, tabs, current "
+                        "page): once a flow starts in this browser, finish it here "
+                        "instead of switching to the standard browser mid-task."
                     ),
                 },
                 "timeout_s": {"type": "number", "description": "Default 120."},
