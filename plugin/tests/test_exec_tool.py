@@ -28,7 +28,7 @@ def _fake_session_state():
         def first(self):
             return self
 
-        async def goto(self, url, timeout=None):
+        async def goto(self, url, timeout=None, wait_until=None):
             return type("R", (), {"status": 200, "url": url})()
 
         async def go_back(self):
@@ -198,7 +198,7 @@ def test_goto_settles_a_verification_widget(monkeypatch):
     class FakePage:
         frames = [FakeFrame()]
 
-        async def goto(self, url, timeout=None):
+        async def goto(self, url, timeout=None, wait_until=None):
             return type("R", (), {"status": 200, "url": url})()
 
     state.page = FakePage()
@@ -225,7 +225,7 @@ def test_goto_returns_at_once_when_no_frame_declares_a_widget(monkeypatch):
     class FakePage:
         frames = [FakeFrame()]
 
-        async def goto(self, url, timeout=None):
+        async def goto(self, url, timeout=None, wait_until=None):
             return type("R", (), {"status": 200, "url": url})()
 
     state.page = FakePage()
@@ -257,7 +257,7 @@ def test_goto_finds_the_widget_in_an_embedded_frame(monkeypatch):
     class FakePage:
         frames = [MainFrame(), FormFrame()]
 
-        async def goto(self, url, timeout=None):
+        async def goto(self, url, timeout=None, wait_until=None):
             return type("R", (), {"status": 200, "url": url})()
 
     state.page = FakePage()
@@ -301,7 +301,7 @@ def test_new_tab_trims_old_pages_beyond_the_cap(monkeypatch):
             self.pages.append(new)
             return new
 
-    async def fake_goto(url, timeout=None):
+    async def fake_goto(url, timeout=None, wait_until=None):
         return None
 
     async def fake_settle(page):
@@ -333,7 +333,7 @@ def test_new_tab_warns_at_the_limit_once(monkeypatch):
     class KeepPage:
         url = "https://keep.test/"
 
-        async def goto(self, url, timeout=None):
+        async def goto(self, url, timeout=None, wait_until=None):
             return None
 
         async def close(self):

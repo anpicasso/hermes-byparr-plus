@@ -224,7 +224,9 @@ def _namespace(state: _Session) -> dict[str, Any]:
 
     async def new_tab(url: str) -> None:
         page = await state.context.new_page()
-        await page.goto(url)
+        # Some sites hang full `load` on broken third-party assets (e.g. opm-digemid
+        # pulls images from a LAN IP); the DOM being ready is enough to work with.
+        await page.goto(url, wait_until="domcontentloaded")
         await _settle(page)
         state.page = page
         await _trim_pages(state)
