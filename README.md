@@ -40,13 +40,11 @@ hermes plugins install anpicasso/hermes-byparr-plus
 | `nudge_on_walls` | `true` | browser_exec neutral pointer |
 | `max_result_chars` | `20000` | How much of a result is scanned |
 
-## Status
+## Under `plugins.isolation: host`
 
-```bash
-hermes byparr-plus status
-```
-
-Under `plugins.isolation: host` Hermes skips plugin CLI commands; the middleware raises (Hermes's chain skips it and runs the tool) so nothing short-circuits.
+Hermes skips plugin CLI commands in that mode (none remain here) and delivers the
+middleware's `next_call` uncallable; the middleware raises instead of returning,
+so Hermes's chain skips it and the tool runs — nothing short-circuits.
 
 ## Note on the Microsoft MCP route
 
