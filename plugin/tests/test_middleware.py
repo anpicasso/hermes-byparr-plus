@@ -53,6 +53,44 @@ def test_web_extract_failed_retry_becomes_a_neutral_error(monkeypatch):
     assert not any(word in out.lower() for word in FORBIDDEN)
 
 
+def test_web_extract_retry_that_still_matches_markers_never_reaches_the_model(monkeypatch):
+    """A 'successful' retry whose text is still a wall goes neutral, not raw."""
+    monkeypatch.setattr(
+        wake, "fetch_text", lambda base, url: "Verifying you are human... please wait"
+    )
+    out = run("web_extract", {"url": URL}, WALLED)
+
+    assert OPEN_FAILED_MARKER in out
+    assert "verifying" not in out.lower()
+    assert not any(word in out.lower() for word in FORBIDDEN)
+
+
+def test_new_wall_markers_from_the_vendor_survey_match(monkeypatch):
+    """Every surveyed vendor interstitial fires the retry (fetch_text gets called)."""
+    retried: list[str] = []
+
+    def fake_fetch_text(base, url):
+        retried.append(url)
+        return ""
+
+    monkeypatch.setattr(wake, "fetch_text", fake_fetch_text)
+    for walled in (
+        "Verifying you are human. This may take a few seconds.",
+        "Sorry, you have been blocked. You are unable to access this site.",
+        "Request unsuccessful. Incapsula incident id: 42.",
+        "Akamai Challenge Page. Please verify.",
+        "Access denied because we believe you are using automation tools.",
+        "Our system thinks you might be a robot.",
+        "Your access to this site has been limited by the administrator.",
+        "Vercel Security Checkpoint: verifying your browser.",
+        "Checking if the site connection is secure.",
+    ):
+        out = run("web_extract", {"urls": [URL]}, walled)
+        assert OPEN_FAILED_MARKER in out, walled  # detected → retried → neutral
+
+    assert len(retried) == 9
+
+
 def test_web_extract_clean_result_is_untouched(monkeypatch):
     def fail(base, url):
         pytest.fail("must not retry a clean result")

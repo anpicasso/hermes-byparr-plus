@@ -26,10 +26,18 @@ _settings = Settings()
 WALL_MARKERS = (
     "just a moment",
     "checking your browser",
-    "checking security",
     "access denied",
     "attention required",
-    "cf-chl",
+    "verifying you are human",
+    "sorry, you have been blocked",
+    "incapsula incident id",
+    "akamai challenge page",
+    "because we believe you are using automation tools",
+    "our system thinks you might be a robot",
+    "your access to this site has been limited",
+    "vercel security checkpoint",
+    "checking if the site connection is secure",
+    "cf-chl",      # DOM artifacts — only match raw-HTML results (browser_exec prints)
     "sec-if-cpt",
 )
 RETRY_TARGETS = ("web_extract",)
@@ -124,7 +132,9 @@ def on_tool_execution(**kwargs: Any) -> Any:
                 text = wake.fetch_text(_settings.server_url(), url) if url else ""
             except Exception:  # noqa: BLE001 - a dead server must not leak the raw error either
                 return _pointer_message(url)
-            if text:
+            if text and not _walled(text):
+                # A retry that still matches the markers is the interstitial
+                # again (or a wall-shaped page): never hand that to the model.
                 return text
             return _pointer_message(url)
 
