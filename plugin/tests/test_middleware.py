@@ -1,4 +1,4 @@
-"""One test file for the middleware contract: three modes, fail-open, neutral."""
+"""One test file for the middleware contract: two modes, fail-open, neutral."""
 from __future__ import annotations
 
 import pytest
@@ -16,10 +16,8 @@ OPEN_FAILED_MARKER = "could not be opened"
 @pytest.fixture(autouse=True)
 def neutral_settings(monkeypatch):
     middleware.configure()
-    wake.reset_cache()
     yield
     middleware.configure()
-    wake.reset_cache()
 
 
 def run(tool: str, args: dict, result, next_call=None):

@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
-from byparr_plus import exec_tool, middleware
+import pytest
+from byparr_plus import browser, exec_tool, middleware
+from byparr_plus.config import Settings
 
 
 def test_nudge_points_at_byparr_exec_neutrally():
@@ -14,15 +18,66 @@ def test_nudge_points_at_byparr_exec_neutrally():
         assert word not in middleware.TRY_BYPARR.lower()
 
 
-def test_exec_wraps_code_as_an_async_body():
-    body = exec_tool._body("x = 1\nresult = x")
-    assert body == "async def __byparr_body__():\n    x = 1\n    result = x\n"
+def test_delegate_without_host_execution_or_nested_tools():
+    calls = []
+    denial = json.dumps({"status": "error", "error": "denied", "user_summary": "not approved"})
+
+    def deny(name, args, **kwargs):
+        calls.append((name, args, kwargs))
+        return denial
+
+    code = "raise AssertionError('must never run in the plugin')"
+    result = exec_tool.byparr_exec(SimpleNamespace(dispatch_tool=deny), Settings(), {"code": code},
+                                   session_id="agent-a", task_id="task", conversation_id="chat")
+    assert result == denial
+    [(name, args, kwargs)] = calls
+    assert name == "execute_code" and code in args["code"]
+    assert kwargs == {"task_id": "task", "session_id": "agent-a", "conversation_id": "chat", "enabled_tools": []}
+
+
+def test_invalid_arguments_never_dispatch():
+    for args in ({}, {"code": 1}, {"code": " "}, {"code": "pass", "timeout_s": -1},
+                 {"code": "pass", "timeout_s": "1"}, {"code": "pass", "timeout_s": float("nan")}):
+        assert "error" in json.loads(exec_tool.byparr_exec(None, Settings(), args, session_id="a"))
+    assert "error" in json.loads(exec_tool.byparr_exec(None, Settings(), {"code": "pass"}))
+
+
+def test_server_credentials_not_sent_to_approval_or_kernel(monkeypatch):
+    monkeypatch.setenv("BYPARR_PLUS_URL", "http://name:password@localhost")
+    result = exec_tool.byparr_exec(None, Settings(), {"code": "pass"}, session_id="a")
+    assert "error" in json.loads(result) and "password" not in result
+
+
+def test_result_keeps_hermes_metadata_and_separates_print_from_return():
+    reply = {"status": "success", "kernel": {"reused": True}, "output": "hello\n" + exec_tool._RESULT + '[1, 2]\n'}
+    out = json.loads(exec_tool._result(json.dumps(reply)))
+    assert out == {**reply, "output": "hello", "result": [1, 2]}
+    reply.update(stdout_truncated=True, output=exec_tool._RESULT + '[1, ...')
+    assert json.loads(exec_tool._result(json.dumps(reply))) == reply
+
+
+def test_screenshot_only_writes_fresh_backend_files(tmp_path, monkeypatch):
+    state = _fake_session_state()
+    monkeypatch.setattr(browser.tempfile, "tempdir", str(tmp_path))
+
+    async def capture(*, type):
+        return type.encode()
+
+    state.page.screenshot = capture
+    screenshot = browser._namespace(state)["screenshot"]
+    for path in ("../escape.png", "/tmp/example.png", r"C:\tmp\file.png", "a/b.png", "code.py"):
+        with pytest.raises(ValueError):
+            asyncio.run(screenshot(path))
+    assert not list(tmp_path.iterdir())
+    first, second = (Path(asyncio.run(screenshot("picture.jpg"))) for _ in range(2))
+    assert first != second and first.parent.parent == second.parent.parent == tmp_path
+    assert first.read_bytes() == second.read_bytes() == b"jpeg"
 
 
 def _fake_session_state():
     class FakePage:
         url = "https://example.test/"
-        frames = []
+        frames = ()
 
         @property
         def first(self):
@@ -53,21 +108,21 @@ def _fake_session_state():
             return 2
 
     class FakeContext:
-        pages = []
+        pages = ()
 
         async def cookies(self):
             return []
 
     class FakeBrowser:
-        contexts = []
+        contexts = ()
 
-    state = exec_tool._Session()
+    state = browser._Session(("test", "http://localhost"))
     state.browser, state.context, state.page = FakeBrowser(), FakeContext(), FakePage()
     return state
 
 
 def test_exec_namespace_has_helpers_and_raw_objects():
-    namespace = exec_tool._namespace(_fake_session_state())
+    namespace = browser._namespace(_fake_session_state())
 
     expected = {
         "goto", "back", "click", "fill", "press", "snapshot", "evaluate",
@@ -81,7 +136,7 @@ def test_exec_namespace_has_helpers_and_raw_objects():
 
 
 def test_exec_helpers_run_against_the_session_state():
-    namespace = exec_tool._namespace(_fake_session_state())
+    namespace = browser._namespace(_fake_session_state())
 
     async def run_all():
         assert await namespace["goto"]("https://example.test/") == "200 https://example.test/"
@@ -91,97 +146,6 @@ def test_exec_helpers_run_against_the_session_state():
         await namespace["back"]()
 
     asyncio.run(run_all())
-
-
-def test_exec_reports_code_errors_instead_of_raising(monkeypatch):
-    async def fail_connect(self, url):
-        raise RuntimeError("solver down")
-
-    monkeypatch.setattr(exec_tool._Session, "connect", fail_connect)
-    out = json.loads(exec_tool.byparr_exec({"code": "await goto('https://x.test')"}))
-    assert out["error"].startswith("RuntimeError: solver down")
-    assert "traceback" in out
-
-
-def test_exec_requires_code():
-    assert json.loads(exec_tool.byparr_exec({})) == {"error": "code is required"}
-
-
-def test_exec_result_is_a_json_string_for_hermes(monkeypatch):
-    # Hermes's tool contract accepts strings or the multimodal envelope only
-    # (tools/registry.py _normalize_handler_result): a dict lands as an error.
-    async def fake_connect(self, url):
-        return False
-
-    monkeypatch.setattr(exec_tool._Session, "connect", fake_connect)
-    monkeypatch.setattr(exec_tool, "_namespace", lambda state: {})
-    monkeypatch.setattr(exec_tool, "_server_url", lambda: "http://s")
-    out = exec_tool.byparr_exec({"code": "return {'anything': True}"})
-    assert isinstance(out, str)
-    assert json.loads(out)["result"] == {"anything": True}
-
-
-def test_exec_output_capture_and_result(monkeypatch):
-    executed = {}
-
-    async def fake_connect(self, url):
-        executed["url"] = url
-        return False
-
-    real_run = exec_tool._run
-
-    def fake_run(state, coro, timeout_s):
-        executed["timeout"] = timeout_s
-
-        async def _wrap():
-            return await coro
-
-        return asyncio.run(_wrap())
-
-    monkeypatch.setattr(exec_tool._Session, "connect", fake_connect)
-    monkeypatch.setattr(exec_tool, "_namespace", lambda state: {})
-    monkeypatch.setattr(exec_tool, "_server_url", lambda: "http://127.0.0.1:8191")
-    monkeypatch.setattr(exec_tool, "_run", fake_run)
-    out = exec_tool.byparr_exec({"code": "print('hi')\nprint(40 + 2)\nreturn 44"})
-    assert json.loads(out) == {"output": "hi\n42", "result": 44}
-    assert executed == {"url": "http://127.0.0.1:8191", "timeout": 180.0}
-
-
-def test_sessions_are_keyed_per_agent(monkeypatch):
-    """Each session id owns its own state; sessions without one share 'default'."""
-    calls: list[str] = []
-
-    async def fake_connect(self, url):
-        calls.append(id(self))
-        return False
-
-    monkeypatch.setattr(exec_tool._Session, "connect", fake_connect)
-    monkeypatch.setattr(exec_tool, "_namespace", lambda state: {})
-    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-a")
-    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-b")
-    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-a")
-
-    assert len(calls) == 3  # a fresh call reuses its session's connection
-    assert {"agent-a", "agent-b"} <= set(exec_tool._SESSIONS)
-    assert exec_tool._SESSIONS["agent-a"] is not exec_tool._SESSIONS["agent-b"]
-
-
-def test_release_session_drops_the_agents_state(monkeypatch):
-    released: list[str] = []
-
-    async def fake_release(self):
-        released.append("released")
-
-    monkeypatch.setattr(exec_tool._Session, "release", fake_release)
-    exec_tool.byparr_exec({"code": "return 1"}, session_id="agent-a")
-    assert "agent-a" in exec_tool._SESSIONS
-
-    exec_tool.release_session(session_id="agent-a")
-    assert "agent-a" not in exec_tool._SESSIONS
-    assert released == ["released"]
-
-    exec_tool.release_session(session_id="agent-a")  # gone: no-op, no error
-    assert released == ["released"]
 
 
 def test_goto_settles_a_verification_widget(monkeypatch):
@@ -196,7 +160,7 @@ def test_goto_settles_a_verification_widget(monkeypatch):
             return True  # the hint: the page declares a widget
 
     class FakePage:
-        frames = [FakeFrame()]
+        frames = (FakeFrame(),)
 
         async def goto(self, url, timeout=None, wait_until=None):
             return type("R", (), {"status": 200, "url": url})()
@@ -207,7 +171,7 @@ def test_goto_settles_a_verification_widget(monkeypatch):
         return None
 
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
-    namespace = exec_tool._namespace(state)
+    namespace = browser._namespace(state)
 
     async def run():
         return await namespace["goto"]("https://example.test/")
@@ -223,7 +187,7 @@ def test_goto_returns_at_once_when_no_frame_declares_a_widget(monkeypatch):
             return False  # no widget declared here
 
     class FakePage:
-        frames = [FakeFrame()]
+        frames = (FakeFrame(),)
 
         async def goto(self, url, timeout=None, wait_until=None):
             return type("R", (), {"status": 200, "url": url})()
@@ -234,7 +198,7 @@ def test_goto_returns_at_once_when_no_frame_declares_a_widget(monkeypatch):
         raise AssertionError("must not wait when no frame declares a widget")
 
     monkeypatch.setattr(asyncio, "sleep", fail_sleep)
-    namespace = exec_tool._namespace(state)
+    namespace = browser._namespace(state)
 
     async def run():
         return await namespace["goto"]("https://example.test/")
@@ -255,7 +219,7 @@ def test_goto_finds_the_widget_in_an_embedded_frame(monkeypatch):
             return "tok"  # already settled by the time we look
 
     class FakePage:
-        frames = [MainFrame(), FormFrame()]
+        frames = (MainFrame(), FormFrame())
 
         async def goto(self, url, timeout=None, wait_until=None):
             return type("R", (), {"status": 200, "url": url})()
@@ -266,7 +230,7 @@ def test_goto_finds_the_widget_in_an_embedded_frame(monkeypatch):
         raise AssertionError("the token was already there")
 
     monkeypatch.setattr(asyncio, "sleep", fail_sleep)
-    namespace = exec_tool._namespace(state)
+    namespace = browser._namespace(state)
 
     async def run():
         return await namespace["goto"]("https://example.test/")
@@ -310,15 +274,14 @@ def test_new_tab_trims_old_pages_beyond_the_cap(monkeypatch):
     new.goto = fake_goto
     state.context = FakeContext()
     state.page = old[-1]
-    monkeypatch.setattr(exec_tool, "_settle", fake_settle)
-    namespace = exec_tool._namespace(state)
+    monkeypatch.setattr(browser, "_settle", fake_settle)
+    namespace = browser._namespace(state)
 
     async def run():
         await namespace["new_tab"]("https://new.test/")
 
     asyncio.run(run())
 
-    closed = [p for p in state.context.pages if getattr(p, "closed", False)]
     assert state.page is new  # the active page survives
     assert len(state.context.pages) <= 5
     assert state.notes and "reached the 5-page limit" in state.notes[0]
@@ -355,8 +318,8 @@ def test_new_tab_warns_at_the_limit_once(monkeypatch):
 
     state.context = FakeContext()
     state.page = pages[-1]
-    monkeypatch.setattr(exec_tool, "_settle", fake_settle)
-    namespace = exec_tool._namespace(state)
+    monkeypatch.setattr(browser, "_settle", fake_settle)
+    namespace = browser._namespace(state)
 
     async def run():
         await namespace["new_tab"]("https://last.test/")

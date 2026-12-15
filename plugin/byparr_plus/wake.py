@@ -1,27 +1,12 @@
-"""Server-side helpers for byparr-plus.
-
-Both helpers are plain HTTP against the configured Byparr instance and both
-fail loudly to the caller (the middleware is what decides to fail open):
-
-- ``ensure_ws`` wakes the Playwright WebSocket browser on demand via
-  ``GET /ws_endpoint`` and remembers the success for a short while, so a burst
-  of browser tool calls does not ping the server on every call.
-- ``fetch_text`` fetches one URL through ``POST /v1`` — the one-shot solver
-  endpoint (it waits out interstitial pages and returns the final document) —
-  and returns the page's text, the same shape ``web_extract`` produces.
-"""
+"""HTTP text extraction for the web_extract middleware; no browser execution here."""
 from __future__ import annotations
 
 import json
-import time
 import urllib.error
 import urllib.request
 from html.parser import HTMLParser
 from typing import Any
 
-_cached_until = 0.0
-
-WAKE_TIMEOUT_SECONDS = 90   # the first wake launches a whole browser
 FETCH_TIMEOUT_SECONDS = 240  # the server owns the browser-side budget
 
 _EMPTY_TAGS = frozenset({
@@ -77,22 +62,6 @@ def html_to_text(html: str) -> str:
     return extractor.text()
 
 
-def ensure_ws(base_url: str, cache_seconds: int = 30) -> bool:
-    """Ping GET /ws_endpoint so the WebSocket browser is up; True when it is."""
-    global _cached_until
-    if time.monotonic() < _cached_until:
-        return True
-    url = base_url.rstrip("/") + "/ws_endpoint"
-    try:
-        with urllib.request.urlopen(url, timeout=WAKE_TIMEOUT_SECONDS) as resp:
-            ok = resp.status == 200
-    except (urllib.error.URLError, OSError):
-        return False
-    if ok:
-        _cached_until = time.monotonic() + max(0, cache_seconds)
-    return ok
-
-
 def fetch_text(base_url: str, url: str, max_timeout_ms: int = 45_000) -> str:
     """One URL through POST /v1; its extracted text, or "" when the server fails.
 
@@ -119,9 +88,3 @@ def fetch_text(base_url: str, url: str, max_timeout_ms: int = 45_000) -> str:
     if not response:
         return ""
     return html_to_text(response)
-
-
-def reset_cache() -> None:
-    """Forget a remembered wake check (tests only)."""
-    global _cached_until
-    _cached_until = 0.0

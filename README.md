@@ -1,6 +1,17 @@
 # hermes-byparr-plus
 
-A Hermes plugin that gives the agent a **fingerprint-spoofed stealth Firefox** for pages that block normal automation — Cloudflare-style browser challenges, 403 walls, interstitials — while keeping that vocabulary out of the model's context.
+Use a self-hosted [ByparrPlus](https://github.com/anpicasso/ByparrPlus) browser from Hermes. The [installable plugin](plugin/) provides `byparr_exec` for interactive Playwright work and a middleware for `web_extract` and `browser_exec` failures.
+
+## What changed in 0.2.0
+
+The tool name and async Python interface stay the same. The plugin now sends the script to Hermes’s [native `execute_code` tool](https://hermes-agent.nousresearch.com/docs/user-guide/features/code-execution), not to an interpreter inside the gateway. Execution follows the configured terminal backend and its normal approval policy. The browser still runs on ByparrPlus.
+
+- Use Hermes 1.0+ with the `code_execution` toolset enabled. If you explicitly selected the old `byparr` toolset, switch to `code_execution`.
+- The plugin declares `playwright==1.61.0` for Hermes. A separate project environment, Docker backend or SSH host needs that client in **its own Python** and private connectivity to both ByparrPlus endpoints. No browser download is needed there.
+- The `screenshot()` helper accepts a filename, not a directory. It writes to a new private temporary directory on the execution backend.
+- Python still has the backend’s permissions. Local execution is **not** a filesystem sandbox. For untrusted code, use a properly isolated backend without sensitive host mounts.
+
+See [setup, examples, security boundaries and troubleshooting](plugin/README.md).
 
 ## What this actually is (the honest version)
 
@@ -10,7 +21,7 @@ Three layers, built in the open:
 2. **[Byparr](https://github.com/ThePhaseless/Byparr)** — an HTTP service around that browser, FlareSolverr-compatible: you give it a URL, it opens the page in the stealth browser, waits out / interacts with the browser-level challenge, and returns the content. It handles the *passive* class of Cloudflare checks (the ones a real browser passes by existing) and can extract Turnstile widget tokens server-side. It does **not** solve image captchas or reCAPTCHA — those stay human work.
 3. **ByparrPlus (this fork, [anpicasso/ByparrPlus](https://github.com/anpicasso/ByparrPlus))** — our fork adding: document-status semantics, form POSTs through the solver session, one-shot `wait_for`/`evaluate` hooks on `/v1`, telemetry off, and the WebSocket control mode the plugin drives. It is proposed upstream as [PR #469](https://github.com/ThePhaseless/Byparr/pull/469) — if it merges, the plugin points at upstream Byparr; until then, this repo's build is the source.
 
-The **plugin** (in [`plugin/`](plugin/)) is the Hermes integration: it retries `web_extract` through the solver when a page is walled, redirects the agent's interactive browser work to `byparr_exec` when the standard browser can't open a page, and never shows the model words like *captcha*, *cloudflare*, *solver* or *bypass* — model providers are uneven about that vocabulary, and the plugin's job is to work without tripping anyone's filters. The neutrally-worded surface is deliberate engineering, not concealment: this README is the honest account.
+The middleware replaces matching browser errors with a short pointer to `byparr_exec`. For `web_extract`, it first retries the URL through the configured service. This can send a requested URL to another machine. Use an instance you control, only on sites you are authorized to access.
 
 ## Installing the server (ByparrPlus) while the upstream PR is open
 
@@ -30,13 +41,17 @@ services:
     image: byparrplus
     ports:
       - "127.0.0.1:8191:8191"
+      - "127.0.0.1:9223:9223"
     environment:
-      BROWSER_WS_HOST: 127.0.0.1
+      BROWSER_WS_HOST: 0.0.0.0  # inside the container only; publish to host loopback above
       BROWSER_WS_PORT: "9223"        # BROWSER_WS_PATH defaults to `byparr`
+    pids_limit: 2048
     shm_size: "1gb"
     tmpfs:
       - /tmp:exec,mode=1777,size=1G
 ```
+
+This example is for a client running on the Docker host. Keep the container network private: the WebSocket is unauthenticated and grants full browser control. Do not expose it publicly. Check that the URL returned by `GET /ws_endpoint` is reachable from the execution backend. A second container has its own loopback.
 
 Never mount anything over `/cache` (it holds the baked-in browser). Once upstream merges #469 (or you prefer to track it), point the build at `ThePhaseless/Byparr` instead — the plugin contract is the same.
 
@@ -63,7 +78,7 @@ Until [oss-invisible/playwright#667](https://github.com/oss-invisible/playwright
 hermes plugins install anpicasso/hermes-byparr-plus/plugin
 ```
 
-(the `plugin` subdirectory is what Hermes expects — the repo root carries this honest README). See [`plugin/README.md`](plugin/README.md) for the plugin's own documentation: settings, how the middleware behaves, and the `byparr_exec` contract.
+(the `plugin` subdirectory is what Hermes expects — the repo root covers deployment). See [`plugin/README.md`](plugin/README.md) for the plugin's own documentation: settings, how the middleware behaves, and the `byparr_exec` contract.
 
 ## Status
 

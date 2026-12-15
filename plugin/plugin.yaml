@@ -1,20 +1,19 @@
 name: byparr-plus
-version: 0.1.0
+version: 0.2.0
 manifest_version: 2
-description: "Browser tools for Hermes backed by a ByparrPlus instance: the byparr_exec tool (model-written Python with full Playwright access through the instance's WebSocket endpoint) plus a tool_execution middleware that reroutes web_extract and browser_exec work to it when a site answers with error pages instead of content."
+description: "byparr_exec runs Python through Hermes execute_code on the configured backend with Playwright access to ByparrPlus. Middleware retries web_extract error pages and points browser_exec failures to byparr_exec."
 author: Angello Picasso
-kind: general
+kind: standalone
 license: MIT
 tags: [byparr, browser, web-access, scraping, playwright]
 provides_tools:
   - byparr_exec
-provides_hooks:
-  - on_session_end
+provides_hooks: []
 provides_middleware:
   - tool_execution
 requires_env: []
-requires_hermes: ">=0.21.4"
-pip_dependencies:
+requires_hermes: ">=1.0.0"
+python_dependencies:
   - "playwright==1.61.0"
 config_schema:
   server_url:
@@ -37,3 +36,8 @@ config_schema:
     default: 20000
     label: Result scan cap
     description: "Only the first N characters of a tool result are scanned for error markers."
+  max_pages_per_session:
+    type: int
+    default: 5
+    label: Browser tab limit
+    description: "After new_tab the oldest inactive pages above this limit are closed."
