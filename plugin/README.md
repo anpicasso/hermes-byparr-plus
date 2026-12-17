@@ -2,6 +2,12 @@
 
 `byparr_exec` drives a browser on your ByparrPlus instance. It takes Python as the body of an async function. In **0.2.0**, Hermes runs that Python through `execute_code` on the configured terminal backend, never inside the plugin or gateway process.
 
+## Why Vault support lives on a separate branch
+
+The catalog edition (`main`) runs `byparr_exec` through `execute_code`. It does **not** receive Vault credentials. The [hermes-vault-compatible branch](https://github.com/anpicasso/hermes-byparr-plus/tree/hermes-vault-compatible) keeps the same plugin and tool, but adds a protected tab for Hermes’s native `browser_vault`. Arbitrary Python cannot control that tab.
+
+**The Vault edition is not available through the catalog.** ByparrPlus is a `community` plugin. [Hermes only authorizes page backends](https://hermesagent.com/docs/developer-guide/browser-vault-plugin#browser-page-backends) bundled with Hermes or installed at a reviewed `verified` or `official` catalog pin. Installing a branch with `--ref` does not qualify. The separate branch is for operators who review and bundle it in their own Hermes build.
+
 ## Install or upgrade
 
 1. Run [ByparrPlus](https://github.com/anpicasso/ByparrPlus) with its WebSocket enabled. See the [deployment example](https://github.com/anpicasso/hermes-byparr-plus#installing-the-server-byparrplus-while-the-upstream-pr-is-open). Both endpoints must be private. The WebSocket has no authentication and grants browser control.

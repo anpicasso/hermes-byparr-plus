@@ -2,6 +2,12 @@
 
 Use a self-hosted [ByparrPlus](https://github.com/anpicasso/ByparrPlus) browser from Hermes. The [installable plugin](plugin/) provides `byparr_exec` for interactive Playwright work and a middleware for `web_extract` and `browser_exec` failures.
 
+## Why Vault support lives on a separate branch
+
+The catalog edition (`main`) runs `byparr_exec` through `execute_code`. It does **not** receive Vault credentials. The [hermes-vault-compatible branch](https://github.com/anpicasso/hermes-byparr-plus/tree/hermes-vault-compatible) keeps the same plugin and tool, but adds a protected tab for Hermes’s native `browser_vault`. Arbitrary Python cannot control that tab.
+
+**The Vault edition is not available through the catalog.** ByparrPlus is a `community` plugin. [Hermes only authorizes page backends](https://hermesagent.com/docs/developer-guide/browser-vault-plugin#browser-page-backends) bundled with Hermes or installed at a reviewed `verified` or `official` catalog pin. Installing a branch with `--ref` does not qualify. The separate branch is for operators who review and bundle it in their own Hermes build.
+
 ## What changed in 0.2.0
 
 The tool name and async Python interface stay the same. The plugin now sends the script to Hermes’s [native `execute_code` tool](https://hermes-agent.nousresearch.com/docs/user-guide/features/code-execution), not to an interpreter inside the gateway. Execution follows the configured terminal backend and its normal approval policy. The browser still runs on ByparrPlus.
