@@ -1,26 +1,31 @@
 name: byparr-plus
-version: 0.2.0
+version: 0.2.0+vault.1
 manifest_version: 2
-description: "byparr_exec runs Python through Hermes execute_code on the configured backend with Playwright access to ByparrPlus. Middleware retries web_extract error pages and points browser_exec failures to byparr_exec."
+description: "Bundled builds only. byparr_exec offers ordinary Python browsing or task-scoped ByparrPlus controls for native browser_vault. Not the catalog edition."
 author: Angello Picasso
 kind: standalone
 license: MIT
 tags: [byparr, browser, web-access, scraping, playwright]
 provides_tools:
   - byparr_exec
-provides_hooks: []
+provides_hooks: [on_session_end]
 provides_middleware:
   - tool_execution
 requires_env: []
-requires_hermes: ">=1.0.0"
+requires_hermes: ">=1.0.4"
 python_dependencies:
   - "playwright==1.61.0"
 config_schema:
+  vault_allowed_origins:
+    type: list
+    default: []
+    label: Vault origins
+    description: "Exact lowercase HTTPS origins, no trailing slash. Empty denies all Vault pages. Vault uses local ByparrPlus only."
   server_url:
     type: str
     default: "http://127.0.0.1:8191"
     label: Byparr URL
-    description: "Base URL of your Byparr or ByparrPlus instance. BYPARR_PLUS_URL overrides this for one host."
+    description: "Base URL for ordinary Python and middleware only. BYPARR_PLUS_URL overrides this for one host."
   auto_fallback:
     type: bool
     default: true

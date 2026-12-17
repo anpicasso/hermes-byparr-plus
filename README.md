@@ -1,17 +1,21 @@
-# hermes-byparr-plus
+# ByparrPlus for Hermes — Vault edition
 
-Use a self-hosted [ByparrPlus](https://github.com/anpicasso/ByparrPlus) browser from Hermes. The [installable plugin](plugin/) provides `byparr_exec` for interactive Playwright work and a middleware for `web_extract` and `browser_exec` failures.
+**Not installable through the Hermes plugin catalog.** This is `hermes-vault-compatible`, not [the standard release](https://github.com/anpicasso/hermes-byparr-plus/tree/main). The catalog lists the standard `community` edition only. This branch will not be submitted as a community catalog installation: [Hermes requires](https://hermesagent.com/docs/developer-guide/browser-vault-plugin#browser-page-backends) a bundled page backend or a `verified`/`official` catalog installation at its reviewed pin. A Git URL, local user plugin or `--ref` cannot authorize it. Registration fails if Hermes refuses the backend.
 
-## What changed in 0.2.0
+One plugin (`byparr-plus`), one Byparr tool (`byparr_exec`). Use `vault_action` from the first navigation for login and continue on the same protected tab after `browser_vault` fills the form. Use `code` for ordinary Playwright work **outside** the protected tab. The two paths do not share tabs, cookies or storage: unrestricted Python could intercept credentials even before a fill.
 
-The tool name and async Python interface stay the same. The plugin now sends the script to Hermes’s [native `execute_code` tool](https://hermes-agent.nousresearch.com/docs/user-guide/features/code-execution), not to an interpreter inside the gateway. Execution follows the configured terminal backend and its normal approval policy. The browser still runs on ByparrPlus.
+See [build requirements, configuration and a login example](plugin/README.md). Do not install a second plugin or change Hermes’s trust policy.
 
-- Use Hermes 1.0+ with the `code_execution` toolset enabled. If you explicitly selected the old `byparr` toolset, switch to `code_execution`.
-- The plugin declares `playwright==1.61.0` for Hermes. A separate project environment, Docker backend or SSH host needs that client in **its own Python** and private connectivity to both ByparrPlus endpoints. No browser download is needed there.
-- The `screenshot()` helper accepts a filename, not a directory. It writes to a new private temporary directory on the execution backend.
-- Python still has the backend’s permissions. Local execution is **not** a filesystem sandbox. For untrusted code, use a properly isolated backend without sensitive host mounts.
+## Integration check
 
-See [setup, examples, security boundaries and troubleshooting](plugin/README.md).
+From this checkout, with the local ByparrPlus service running and the Hermes Python environment active:
+
+```sh
+hermes plugins validate ./plugin
+python test_vault.py
+```
+
+The check uses a temporary Hermes profile and bundle, a generated test login and an intercepted form in Firefox. It checks native autofill, post-login navigation, output redaction, origin and transport restrictions, task isolation, Python routing and cleanup. It does not use an existing vault or contact a real login site.
 
 ## What this actually is (the honest version)
 
@@ -51,7 +55,7 @@ services:
       - /tmp:exec,mode=1777,size=1G
 ```
 
-This example is for a client running on the Docker host. Keep the container network private: the WebSocket is unauthenticated and grants full browser control. Do not expose it publicly. Check that the URL returned by `GET /ws_endpoint` is reachable from the execution backend. A second container has its own loopback.
+This example is for a client running on the Docker host. Keep the container network private: the WebSocket is unauthenticated and grants full browser control. Do not expose it publicly. Check that the URL returned by `GET /ws_endpoint` is reachable from the execution backend for ordinary browsing. The Vault path requires the exact loopback endpoints on the Hermes host. A second container has its own loopback.
 
 Never mount anything over `/cache` (it holds the baked-in browser). Once upstream merges #469 (or you prefer to track it), point the build at `ThePhaseless/Byparr` instead — the plugin contract is the same.
 
@@ -71,14 +75,6 @@ Same env vars, same endpoints. The browser needs Firefox system libs (the Docker
 ### The stock-node-client fix
 
 Until [oss-invisible/playwright#667](https://github.com/oss-invisible/playwright/pull/667) ships in a release, the WebSocket server sends a `null` channel field that breaks stock Node clients (Microsoft's `@playwright/mcp`, anything node). Python clients (what this plugin uses) are unaffected. Our deployment patches `invisible_playwright/_juggler/remote.py` in the server's venv; a clean Docker build from our fork bakes the same one-file patch. After #667 merges upstream this paragraph disappears.
-
-## Installing the plugin
-
-```bash
-hermes plugins install anpicasso/hermes-byparr-plus/plugin
-```
-
-(the `plugin` subdirectory is what Hermes expects — the repo root covers deployment). See [`plugin/README.md`](plugin/README.md) for the plugin's own documentation: settings, how the middleware behaves, and the `byparr_exec` contract.
 
 ## Status
 

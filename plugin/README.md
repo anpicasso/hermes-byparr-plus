@@ -1,22 +1,38 @@
-# ByparrPlus for Hermes
+# ByparrPlus for Hermes — Vault edition
 
-`byparr_exec` drives a browser on your ByparrPlus instance. It takes Python as the body of an async function. In **0.2.0**, Hermes runs that Python through `execute_code` on the configured terminal backend, never inside the plugin or gateway process.
+**Not installable through the Hermes plugin catalog.** This is `hermes-vault-compatible`, not [the standard release](https://github.com/anpicasso/hermes-byparr-plus/tree/main). The catalog lists the standard `community` edition only. This branch will not be submitted as a community catalog installation: [Hermes requires](https://hermesagent.com/docs/developer-guide/browser-vault-plugin#browser-page-backends) a bundled page backend or a `verified`/`official` catalog installation at its reviewed pin. A Git URL, local user plugin or `--ref` cannot authorize it. Registration fails if Hermes refuses the backend.
 
-## Install or upgrade
+One plugin (`byparr-plus`), one Byparr tool (`byparr_exec`). Use `vault_action` from the first navigation for login and continue on the same protected tab after `browser_vault` fills the form. Use `code` for ordinary Playwright work **outside** the protected tab. The two paths do not share tabs, cookies or storage: unrestricted Python could intercept credentials even before a fill.
 
-1. Run [ByparrPlus](https://github.com/anpicasso/ByparrPlus) with its WebSocket enabled. See the [deployment example](https://github.com/anpicasso/hermes-byparr-plus#installing-the-server-byparrplus-while-the-upstream-pr-is-open). Both endpoints must be private. The WebSocket has no authentication and grants browser control.
-2. Use Hermes 1.0+ and enable **Code Execution** (`code_execution`) in `hermes tools`. It now includes `byparr_exec`; replace the old `byparr` toolset in explicit selections. Disabling `code_execution` removes both Python tools from the normal tool list. The HTTP middleware is separate.
-3. Install and accept the dependency prompt. For a previous GitHub install, repeat the command with `--force`. Start a fresh session for the updated schema.
+## Build and configuration
 
-```bash
-hermes plugins install anpicasso/hermes-byparr-plus/plugin
+1. Review and pin this branch. Include the contents of `plugin/` as `plugins/byparr-plus/` in your own trusted Hermes build (Hermes 1.0.4+ with the in-process `BrowserPageBackend` API, Python 3.11+, `playwright==1.61.0`). Do not install the `main` plugin alongside it. Enable the `code_execution` and browser tools, including native `browser_vault`.
+2. Run a trusted local [ByparrPlus server](../README.md#installing-the-server-byparrplus-while-the-upstream-pr-is-open). Vault navigation pins discovery to `http://127.0.0.1:8191/ws_endpoint` and the upgrade to `ws://127.0.0.1:9223/byparr`; redirects are rejected. `server_url` and `BYPARR_PLUS_URL` affect only ordinary browsing and middleware. Keep both ports private. Disable protocol debugging, tracing and recording on both ends. Trust the host, driver, server and destination site; loopback is not a sandbox against local processes.
+3. Merge these settings into your profile, preserving existing entries. No origins are permitted by default. Use exact lowercase HTTPS origins with no path, port or trailing slash. Start a fresh session after loading the build.
+
+```yaml
+plugins:
+  enabled: [byparr-plus]
+  entries:
+    byparr-plus:
+      settings:
+        vault_allowed_origins: [https://login.example.org]
 ```
 
-The plugin declares `playwright==1.61.0` for Hermes. No `playwright install` is needed: Firefox runs on the server. If `execute_code` uses another interpreter (project virtualenv, Docker or SSH), make the same **Python client** available there. A container running ByparrPlus is not the same thing as a container running Hermes’s terminal.
+## Sign in and keep browsing
 
-**Check from the execution backend:** `from playwright.async_api import async_playwright` must work, `GET /ws_endpoint` must be reachable at `server_url`, and its returned `wsEndpoint` must be reachable too. `127.0.0.1` refers to the machine or container executing the code. Use a trusted private route, not a public port. A missing dependency, a denied call or a failed connection is an error, not a reason to retry Python on the gateway.
+Pass these arguments to **`byparr_exec`**, one call at a time, in the same task:
 
-## Using the tool
+1. `{"vault_action":"goto","url":"https://login.example.org/sign-in"}` starts a fresh protected tab. Check the returned `origin` and form flags. `{"vault_action":"snapshot"}` shows redacted text, limited to button and link labels on detected sensitive forms. `{"vault_action":"status"}` returns flags only.
+2. Use Hermes’s native **`browser_vault`** with `action=list`, then `action=fill` with the matching handle. Hermes handles origin checks and approvals. Never put credentials or codes in `byparr_exec`. Filling does not submit.
+3. When authorized, `{"vault_action":"click","text":"Sign in"}` clicks a button or link by exact accessible name. Check `snapshot` for success. Continue with `click` or `{"vault_action":"goto","url":"https://login.example.org/account"}` on the same tab. Do not retry submissions blindly.
+4. `{"vault_action":"close"}` discards the tab. The turn-end hook, plugin unload and a 15-minute lifetime also bound the session. A disconnected tab must be closed before switching to `code`.
+
+A live protected tab takes priority over the normal browser for native Vault operations on that task. Do not mix browser backends or run actions concurrently with a fill. The origin check is not a network firewall. Cross-origin SSO and pop-ups are unsupported. Snapshot text can include personal account data. Do not send it to untrusted recipients.
+
+## Ordinary browsing (no Vault access)
+
+The execution backend also needs the Playwright client and a private route to ByparrPlus. Do not mix `code` or `timeout_s` with `vault_action`.
 
 Pass this as `code` to `byparr_exec`:
 
@@ -28,10 +44,10 @@ return {"title": await page.title(), "image": await screenshot("example.png")}
 
 - `print()` goes to `output`; a JSON-serializable return value goes to `result`. Hermes keeps its own status, errors, output limits, redaction and spill metadata. A truncated large return may appear only in the output or spill file.
 - Available: `asyncio`, raw Playwright `browser`, `context`, `page`, and async `goto`, `back`, `click`, `fill`, `press`, `snapshot`, `evaluate`, `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`.
-- The kernel reuses its event loop and browser connection for the session. A new connection is announced. Kernel reset, eviction, disconnect, backend changes or a remote one-shot runner can lose cookies and tabs. Hermes owns kernel shutdown; the plugin keeps no browser object in the gateway.
+- The kernel reuses its event loop and browser connection for the session. A new connection is announced. Kernel reset, eviction, disconnect, backend changes or a remote one-shot runner can lose cookies and tabs. Hermes owns kernel shutdown; the Python path keeps no browser object in the gateway.
 - `timeout_s` defaults to 180 seconds (positive, at most 1800). It bounds cooperative async work; Hermes’s own hard execution deadline still applies. Approval prompts may name `execute_code`.
 
-## Security and data flow
+### Ordinary Python: security and data flow
 
 The plugin sends the submitted source and bundled helpers through `ctx.dispatch_tool("execute_code", ...)` with the caller’s task/session identifiers and **no nested Hermes tools**. The cell keeps only basic path, home, locale, temporary-directory and OS runtime environment variables. The plugin does not forward the gateway environment. The backend receives the configured base URL; do not put secrets in it.
 
@@ -45,7 +61,8 @@ These are helper constraints, not a Python jail. Raw Python and Playwright have 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `server_url` | `http://127.0.0.1:8191` | ByparrPlus base URL (`BYPARR_PLUS_URL` wins) |
+| `vault_allowed_origins` | `[]` | Protected tab origins only |
+| `server_url` | `http://127.0.0.1:8191` | Ordinary browser and middleware URL (`BYPARR_PLUS_URL` wins) |
 | `auto_fallback` | `true` | web_extract retry |
 | `nudge_on_errors` | `true` | browser_exec pointer |
 | `max_result_chars` | `20000` | How much of a result is scanned |

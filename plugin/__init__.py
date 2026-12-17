@@ -3,21 +3,35 @@
 
 def register(ctx):
     from .byparr_plus import exec_tool, middleware
+    from .byparr_plus.vault import ByparrPages
+
+    pages = ByparrPages(ctx.get_config("vault_allowed_origins", []), ctx.redact_text)
+    if ctx.register_browser_page_backend(pages) is None:
+        raise RuntimeError("Hermes refused the Vault backend; use a reviewed bundled build or switch to main")
+    ctx.on_unload(pages.shutdown)
+    ctx.register_hook("on_session_end", pages.close)
 
     middleware.configure(ctx)
     settings = middleware.current_settings()
 
     def byparr_exec(args, task_id=None, session_id=None, conversation_id=None):
+        if not isinstance(args, dict) or args.keys() - {"code", "timeout_s"} or pages.owns(task_id):
+            return pages.handle(args, task_id=task_id)
         return exec_tool.byparr_exec(ctx, settings, args, task_id=task_id, session_id=session_id,
                                      conversation_id=conversation_id)
 
     ctx.register_middleware("tool_execution", middleware.on_tool_execution)
-    ctx.register_tool(
+    tool = ctx.register_tool(
         name="byparr_exec",
         # Disabling code_execution must also remove this Python entry point.
         toolset="code_execution",
         schema={
             "description": (
+                "For login, start with vault_action=goto and an allowed HTTPS url, NOT code. "
+                "Verify the origin, use browser_vault list then fill, never pass secrets here. "
+                "Continue on that same tab with vault_action=click (text: exact button/link name), "
+                "snapshot, status, same-origin goto or close. Close before switching browsers. "
+                "Use either vault_action or code, never both. For ordinary browsing only, provide code instead: "
                 "Python run as an async function by Hermes execute_code on the configured "
                 "backend, with its approvals and no nested Hermes tools. Control the "
                 "ByparrPlus browser via Playwright: browser, context, page and asyncio. "
@@ -32,12 +46,17 @@ def register(ctx):
             "parameters": {
                 "type": "object",
                 "properties": {
+                    "vault_action": {"type": "string", "enum": ["goto", "click", "status", "snapshot", "close"]},
+                    "url": {"type": "string", "description": "Required only for vault_action=goto."},
+                    "text": {"type": "string", "maxLength": 128, "description": "Required only for vault_action=click."},
                     "code": {"type": "string"},
                     "timeout_s": {"type": "number", "maximum": 1800,
                                   "description": "Positive seconds, default 180. Hermes's deadline also applies."},
                 },
-                "required": ["code"],
+                "additionalProperties": False,
             },
         },
         handler=byparr_exec,
     )
+    if tool is None:
+        raise RuntimeError("Hermes refused byparr_exec")
