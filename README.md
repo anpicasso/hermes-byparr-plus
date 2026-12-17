@@ -4,7 +4,7 @@
 
 One plugin (`byparr-plus`), one Byparr tool (`byparr_exec`). Use `vault_action` from the first navigation for login and continue on the same protected tab after `browser_vault` fills the form. Use `code` for ordinary Playwright work **outside** the protected tab. The two paths do not share tabs, cookies or storage: unrestricted Python could intercept credentials even before a fill.
 
-See [build requirements, configuration and a login example](plugin/README.md). Do not install a second plugin or change Hermes’s trust policy.
+See [build requirements](plugin/README.md#build-and-configuration), [private installation on Linux, upgrades and rollback](plugin/README.md#private-installation-on-linux) and [sign-in](plugin/README.md#sign-in-and-keep-browsing). Do not install a second plugin or change Hermes’s trust policy.
 
 ## Integration check
 

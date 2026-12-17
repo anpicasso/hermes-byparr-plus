@@ -16,8 +16,60 @@ plugins:
   entries:
     byparr-plus:
       settings:
-        vault_allowed_origins: [https://login.example.org]
+        vault_allowed_origins:
+          - "https://login.example.org"
 ```
+
+## Private installation on Linux
+
+For operators maintaining their own [trusted Hermes distribution](https://github.com/NousResearch/hermes-agent/issues/158512#issuecomment-7341672308). This example assumes Bash, a Git install at `~/.hermes/hermes-agent`, the default profile and a systemd user gateway. You are trusting this code with Vault fill scripts. Review both revisions first. **Never point `HERMES_BUNDLED_PLUGINS` at a user plugin directory or a development checkout.** It replaces the entire bundled plugin tree, including platform adapters.
+
+From the root of a reviewed `hermes-vault-compatible` checkout, run the [integration check](../README.md#integration-check). Match the Hermes revision to `hermes --version`, then build a private, read-only package from the two committed trees (no working-tree files):
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  core="$HOME/.hermes/hermes-agent"
+  bundle="$HOME/.local/share/hermes-vault-bundle"
+  hermes_rev=$(git -C "$core" rev-parse HEAD)
+  plugin_rev=$(git rev-parse HEAD)
+  printf 'Hermes: %s\nByparrPlus: %s\n' "$hermes_rev" "$plugin_rev"
+  mkdir -p "$HOME/.local/share"
+  mkdir "$bundle"
+  git -C "$core" archive "$hermes_rev" plugins/ | tar -x -C "$bundle"
+  test -d "$bundle/plugins/platforms" && test ! -e "$bundle/plugins/byparr-plus" || exit 1
+  git archive --prefix=plugins/byparr-plus/ "$plugin_rev:plugin" | tar -x -C "$bundle"
+  test -f "$bundle/plugins/byparr-plus/plugin.yaml"
+  chmod -R a-w "$bundle"
+)
+```
+
+Stop on any error. Keep the printed revisions. For the CLI, add this line to `~/.bashrc` and run it in the current shell:
+
+```bash
+export HERMES_BUNDLED_PLUGINS="$HOME/.local/share/hermes-vault-bundle/plugins"
+```
+
+For the gateway, run `systemctl --user edit --drop-in=byparr-vault.conf hermes-gateway.service` and save:
+
+```ini
+[Service]
+Environment="HERMES_BUNDLED_PLUGINS=%h/.local/share/hermes-vault-bundle/plugins"
+```
+
+Merge the YAML above into `~/.hermes/config.yaml`, **keeping other enabled plugins**. Replace the example origin with the exact origins you trust. Keep `plugins.isolation` at `in_process`. No new credential store is needed. A user copy overrides the packaged one, so back it up **outside** `plugins/`. Do not disable the shared `byparr-plus` ID.
+
+```bash
+if test -d ~/.hermes/plugins/byparr-plus; then
+  mv -Tn ~/.hermes/plugins/byparr-plus ~/.hermes/byparr-plus.backup
+fi
+test ! -e ~/.hermes/plugins/byparr-plus && hermes plugins list --plain
+```
+
+Expect one `enabled  bundled  0.2.0+vault.1  byparr-plus` row. If the backup already existed and the user copy remains, stop and pick a new backup path. From a separate shell outside the gateway, run `hermes gateway restart`, then open a new session and check that `byparr_exec` offers `vault_action` before using Vault.
+
+**Updates:** rebuild the complete package against each new Hermes revision in a fresh directory, test it, then switch both paths and restart. Do not update this edition with `hermes plugins update`. **Rollback:** remove only the added export and `byparr-vault.conf`, unset the variable, restore the backup to its original path if present, revert the added settings, run `systemctl --user daemon-reload` and restart the gateway.
 
 ## Sign in and keep browsing
 
