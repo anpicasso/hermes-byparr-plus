@@ -12,7 +12,10 @@ from unittest.mock import patch
 SITE = "https://login.test"
 FORM = """<!doctype html><form onsubmit="event.preventDefault();
 if (this.email.value === 'person@example.test' && this.password.value.length === 40)
-  {sessionStorage.setItem('session','yes'); this.replaceWith('Signed in ' + this.password.value)}">
+  {sessionStorage.setItem('session','yes'); this.replaceWith('Signed in ' + this.password.value)}
+else this.querySelector('.recaptcha-error').hidden = false">
+<span class="recaptcha-error" hidden>Private verification message</span>
+<div class="recaptcha-widget"><iframe srcdoc=""></iframe></div>
 <input name=email type=email autocomplete=username>
 <input name=password type=password autocomplete=current-password>
 <button type=submit>Sign in</button></form>"""
@@ -111,6 +114,12 @@ def run(root):
             assert "error" in call("snapshot", task="two")
             assert backend_for_task("one") is backend and backend_for_task("two") is None
             assert call("goto", task="two", url=SITE)["password_visible"]
+            status = call("status", task="two")
+            assert status["captcha_widget_visible"] and not status["captcha_error_visible"]
+            assert call("click", task="two", text="Sign in")["captcha_error_visible"]
+            blocked = call("snapshot", task="two")
+            assert blocked["captcha_error_visible"] and blocked["text"] == "Sign in"
+            assert not call("status")["captcha_error_visible"]
             for tab in backend.tabs.values():
                 context = tab.page.context
                 assert context.browser.contexts == [context]
@@ -128,7 +137,8 @@ def run(root):
             with patch.object(PluginContext, "dispatch_tool", side_effect=AssertionError("Kernel access")) as dispatch:
                 denied = registry.dispatch("byparr_exec", {"code": "return await cookies()"}, task_id="one")
                 assert isinstance(denied, str) and "error" in json.loads(denied) and not dispatch.called
-            assert not call("click", text="Sign in")["password_visible"]
+            status = call("click", text="Sign in")
+            assert not status["password_visible"] and not status["captcha_widget_visible"]
             visible = call("snapshot")["text"]
             assert "Signed in" in visible and "redacted-vault-secret" in visible
             assert call("goto", url=SITE + "/account")["origin"] == SITE

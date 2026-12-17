@@ -76,6 +76,7 @@ Expect one `enabled  bundled  0.2.0+vault.1  byparr-plus` row. If the backup alr
 Pass these arguments to **`byparr_exec`**, one call at a time, in the same task:
 
 1. `{"vault_action":"goto","url":"https://login.example.org/sign-in"}` starts a fresh protected tab. Check the returned `origin` and form flags. `{"vault_action":"snapshot"}` shows redacted text, limited to button and link labels on detected sensitive forms. `{"vault_action":"status"}` returns flags only.
+   `captcha_widget_visible` reports a visible reCAPTCHA frame, not whether it was solved. `captcha_error_visible` reports a visible CAPTCHA error without exposing the message. If verification is required, stop for human input instead of retrying the login.
 2. Use Hermes’s native **`browser_vault`** with `action=list`, then `action=fill` with the matching handle. Hermes handles origin checks and approvals. Never put credentials or codes in `byparr_exec`. Filling does not submit.
 3. When authorized, `{"vault_action":"click","text":"Sign in"}` clicks a button or link by exact accessible name. Check `snapshot` for success. Continue with `click` or `{"vault_action":"goto","url":"https://login.example.org/account"}` on the same tab. Do not retry submissions blindly.
 4. `{"vault_action":"close"}` discards the tab. The turn-end hook, plugin unload and a 15-minute lifetime also bound the session. A disconnected tab must be closed before switching to `code`.

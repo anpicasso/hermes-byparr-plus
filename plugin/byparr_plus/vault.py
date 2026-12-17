@@ -112,7 +112,13 @@ class Tab:
             await button.or_(link).click(timeout=7000)
         status = {"origin": self.origin,
                   "password_visible": await page.locator('input[type=password]:visible').count() > 0,
-                  "otp_visible": await page.locator('input[autocomplete=one-time-code]:visible').count() > 0}
+                  "otp_visible": await page.locator('input[autocomplete=one-time-code]:visible').count() > 0,
+                  "captcha_widget_visible": await page.locator(
+                      'iframe[src*="/recaptcha/"][src*="/anchor"]:visible, .recaptcha-widget iframe:visible'
+                  ).count() > 0,
+                  "captcha_error_visible": await page.locator(
+                      '.recaptcha-error:visible, .captcha-error:visible'
+                  ).filter(has_text=re.compile(r"\S")).count() > 0}
         if action == "snapshot":
             # Keep the origin check and read in one JS turn. Never request field values or markup.
             status["text"] = await self.evaluate("""(() => {
