@@ -72,11 +72,21 @@ def run(root):
     async def local_form(page, url, **kwargs):
         async def serve(route):
             body = FORM
-            if route.request.url == SITE + "/account":
+            if route.request.url == "https://app.test/start":
+                body = f'<script>location.replace("{SITE}/login?state=private")</script>'
+            elif route.request.url == SITE + "/login?state=private":
+                body = FORM.replace("this.replaceWith('Signed in ' + this.password.value)",
+                                    "location.replace('https://app.test/return?code=private')")
+            elif route.request.url == "https://app.test/return?code=private":
+                body = "<body>Welcome back</body>"
+            elif route.request.url == SITE + "/account":
                 body = "<body><script>if(sessionStorage.session==='yes') document.body.innerText='Members only'</script>"
             await route.fulfill(content_type="text/html", body=body)
         await page.route("**/*", serve)
-        return await goto(page, url, **kwargs)
+        response = await goto(page, url, **kwargs)
+        if url == "https://app.test/start":
+            await page.wait_for_url(SITE + "/login?state=private", timeout=5000)
+        return response
 
     password = secrets.token_hex(20)
     store = get_vault_store()
@@ -161,12 +171,38 @@ def run(root):
                 pass
             else:
                 raise AssertionError("A new tab accepted a previous tab's inspection")
+            assert call("close")["closed"]
+            assert "error" in call("follow", url=SITE)
+            pending = call("goto", url="https://app.test/start")
+            assert pending["redirect_origin"] == SITE and "private" not in str(pending), pending
+            assert "text" not in call("snapshot") and not vault("fill", handle=handles[SITE])["success"]
+            assert "error" in call("follow", url=LOOKALIKE)
+            assert "error" in call("follow", url=SITE + "/login")
+            assert "network policy" in call("follow", url="https://metadata.google.internal")["error"]
+            assert call("follow", url=SITE)["password_visible"]
+            assert not vault("fill", handle=handles[LOOKALIKE])["success"]
+            assert vault("fill", handle=handles[SITE])["success"]
+            tab = backend.tabs["one"]
+            assert backend.evaluate("one", "location.origin", secret=False) == SITE
+            call("click", text="Sign in")
+            tab.call(tab.page.wait_for_url, "https://app.test/return?code=private")
+            pending = call("snapshot")
+            assert pending["redirect_origin"] == "https://app.test" and "private" not in str(pending)
+            assert "text" not in pending and call("follow", url="https://app.test")["origin"] == "https://app.test"
+            try:
+                backend.evaluate("one", "1", secret=True)
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("Inspection survived an origin change")
+            assert "Welcome back" in call("snapshot")["text"]
+            assert not vault("fill", handle=handles[SITE])["success"]
     finally:
         manager.unload()
     assert not backend.tabs and backend_for_task("one") is None
     with patch("utils.url_safety._getaddrinfo", return_value=public_dns):
         assert "shut down" in backend.handle({"vault_action": "goto", "url": SITE}, task_id="one")
-    print("PASS: byparr_exec, pinned transport, origin refusal, native fill, redaction, authenticated navigation, task isolation, cleanup and Python routing")
+    print("PASS: byparr_exec, pinned transport, origin refusal, native fill, redaction, SSO round trip, authenticated navigation, task isolation, cleanup and Python routing")
 
 
 if __name__ == "__main__":

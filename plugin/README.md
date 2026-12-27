@@ -8,7 +8,7 @@ One plugin (`byparr-plus`), one Byparr tool (`byparr_exec`). Use `vault_action` 
 
 1. Review and pin this branch. Include the contents of `plugin/` as `plugins/byparr-plus/` in your own trusted Hermes build (Hermes 1.0.4+ with the in-process `BrowserPageBackend` API, Python 3.11+, `playwright==1.61.0`). Do not install the `main` plugin alongside it. Enable the `code_execution` and browser tools, including native `browser_vault`.
 2. Run a trusted local [ByparrPlus server](../README.md#installing-the-server-byparrplus-while-the-upstream-pr-is-open). Vault navigation pins discovery to `http://127.0.0.1:8191/ws_endpoint` and the upgrade to `ws://127.0.0.1:9223/byparr`; redirects are rejected. `server_url` and `BYPARR_PLUS_URL` affect only ordinary browsing and middleware. Keep both ports private. Disable protocol debugging, tracing and recording on both ends. Trust the host, driver, server and destination site; loopback is not a sandbox against local processes.
-3. Enable the plugin in your profile, preserving existing entries. Protected tabs accept HTTPS URLs with lowercase hostnames and no embedded credentials or explicit ports. Hermes checks the destination against its network policy. Each tab stays bound to its first origin, and Vault only fills logins for the exact saved origin. No per-site setup is needed. When upgrading, remove `vault_allowed_origins`; this version ignores it.
+3. Enable the plugin in your profile, preserving existing entries. Protected tabs accept HTTPS URLs with lowercase hostnames and no embedded credentials or explicit ports. Hermes checks `goto` and `follow` destinations against its network policy. Each tab is bound to one origin at a time, and Vault only fills logins for the exact saved origin. No per-site setup is needed. When upgrading, remove `vault_allowed_origins`; this version ignores it.
 
 ```yaml
 plugins:
@@ -62,7 +62,7 @@ fi
 test ! -e ~/.hermes/plugins/byparr-plus && hermes plugins list --plain
 ```
 
-Expect one `enabled  bundled  0.2.0+vault.2  byparr-plus` row. If the backup already existed and the user copy remains, stop and pick a new backup path. From a separate shell outside the gateway, run `hermes gateway restart`, then open a new session and check that `byparr_exec` offers `vault_action` before using Vault.
+Expect one `enabled  bundled  0.2.0+vault.3  byparr-plus` row. If the backup already existed and the user copy remains, stop and pick a new backup path. From a separate shell outside the gateway, run `hermes gateway restart`, then open a new session and check that `byparr_exec` offers `vault_action` before using Vault.
 
 **Updates:** rebuild the complete package against each new Hermes revision in a fresh directory, test it, then switch both paths and restart. Do not update this edition with `hermes plugins update`. **Rollback:** remove only the added export and `byparr-vault.conf`, unset the variable, restore the backup to its original path if present, revert the added settings, run `systemctl --user daemon-reload` and restart the gateway.
 
@@ -76,7 +76,9 @@ Pass these arguments to **`byparr_exec`**, one call at a time, in the same task:
 3. When authorized, `{"vault_action":"click","text":"Sign in"}` clicks a button or link by exact accessible name. Check `snapshot` for success. Continue with `click` or `{"vault_action":"goto","url":"https://login.example.org/account"}` on the same tab. Do not retry submissions blindly.
 4. `{"vault_action":"close"}` discards the tab. The turn-end hook, plugin unload and a 15-minute lifetime also bound the session. A disconnected tab must be closed before switching to `code`.
 
-A live protected tab takes priority over the normal browser for native Vault operations on that task. Do not mix browser backends or run actions concurrently with a fill. The origin check is not a network firewall. Cross-origin SSO and pop-ups are unsupported. Snapshot text can include personal account data. Do not send it to untrusted recipients.
+**Same-tab SSO:** Start on the service's sign-in link. If an action returns `redirect_origin`, reads, clicks and fills are paused. Verify the destination independently; close the tab if unexpected. For a known identity provider, use `{"vault_action":"follow","url":"https://login.example.org"}`. This confirms only the current landing origin, without navigating or replaying a callback. Check the form again before filling. On return, confirm the expected service origin the same way and verify sign-in with `snapshot`. Never pass a callback path, query or fragment to `follow`.
+
+A live protected tab takes priority over the normal browser for native Vault operations on that task. Do not mix browser backends or run actions concurrently with a fill. The origin check is not a network firewall. Pop-ups are unsupported. Snapshot text can include personal account data. Do not send it to untrusted recipients.
 
 ## Ordinary browsing (no Vault access)
 

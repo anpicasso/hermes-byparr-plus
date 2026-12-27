@@ -64,11 +64,12 @@ class Tab:
                 if self.closed or browser.contexts:
                     raise RuntimeError("Expected an isolated ByparrPlus connection")
                 self.page = await browser.new_page(accept_downloads=False, service_workers="block")
+                self.page.on("framenavigated", self._navigated)
                 self.page.on("close", lambda _: self.stop.set())
                 self.page.on("crash", lambda _: self.stop.set())
                 browser.on("disconnected", lambda _: self.stop.set())
                 await self.page.goto(self.url, wait_until="domcontentloaded", timeout=30000)
-                if origin(self.page.url) != self.origin or self.closed or self.stop.is_set():
+                if self.closed or self.stop.is_set():
                     raise ValueError
                 self.live = True
                 self.ready.set_result(None)
@@ -77,10 +78,14 @@ class Tab:
                 self.live = False
                 await browser.close()
 
+    def _navigated(self, frame):
+        if frame == self.page.main_frame:
+            self.token = object()  # A Vault inspection belongs to one document only.
+
     def call(self, method, *args):
         async def run():
             async with asyncio.timeout(12), self.lock:
-                if not self.live or origin(self.page.url) != self.origin:
+                if not self.live:
                     raise RuntimeError
                 return await method(*args)
 
@@ -105,12 +110,31 @@ class Tab:
 
     async def controls(self, action, text):
         page = self.page
+        current = origin(page.url)
+        if action == "follow":
+            # Bind only to the exact landing origin. Never replay a callback URL.
+            if current == self.origin or text != current:
+                return {"error": "No matching redirect. Check status before continuing."}
+            self.origin = current
+            self.token = object()
+        elif current != self.origin:
+            return {"redirect_origin": current}
         if action == "goto":
+            if origin(text) != self.origin:
+                return {"error": "Close the protected tab before switching origins"}
             await page.goto(text, wait_until="domcontentloaded", timeout=10000)
         elif action == "click":
             button = page.get_by_role("button", name=text, exact=True)
             link = page.get_by_role("link", name=text, exact=True)
-            await button.or_(link).click(timeout=7000)
+            # Do not let locator retries pick up a button in a different document.
+            token = self.token
+            control = await button.or_(link).element_handle(timeout=5000)
+            if token is not self.token or origin(page.url) != self.origin:
+                raise RuntimeError
+            await control.click(timeout=5000)
+        current = origin(page.url)
+        if current != self.origin:
+            return {"redirect_origin": current}
         status = {"origin": self.origin,
                   "password_visible": await page.locator('input[type=password]:visible').count() > 0,
                   "otp_visible": await page.locator('input[autocomplete=one-time-code]:visible').count() > 0,
@@ -130,13 +154,15 @@ class Tab:
                         .filter(e => e.checkVisibility()).map(e => e.innerText).join('\\n');
                 }
                 return body.innerText;
-            })()""")
+            })()""", self.token)
         if not self.live or origin(page.url) != self.origin:
             raise RuntimeError
         return status
 
-    async def evaluate(self, expression):
+    async def evaluate(self, expression, token):
         check_debug()
+        if token is not self.token or origin(self.page.url) != self.origin:
+            raise RuntimeError
         # Re-check the private tab's origin in the same JS turn, not just via page.url.
         guarded = (f"(() => {{ if (window.location.origin !== {json.dumps(self.origin)}) "
                    f"throw 0; return ({expression}); }})()")
@@ -163,12 +189,13 @@ class ByparrPages(BrowserPageBackend):
 
     def evaluate(self, task_id, expression, *, secret):
         tab = self.tabs.get(task_id)
-        if not tab or not tab.live or (secret and self.checked.get() is not tab.token):
+        if not tab or not tab.live:
             raise RuntimeError("Private tab unavailable or replaced")
+        token = self.checked.get() if secret else tab.token
         try:
-            result = tab.call(tab.evaluate, expression)
+            result = tab.call(tab.evaluate, expression, token)
             if not secret:
-                self.checked.set(tab.token)
+                self.checked.set(token)
             return result
         except Exception:
             raise RuntimeError("Private page evaluation failed") from None
@@ -197,18 +224,18 @@ class ByparrPages(BrowserPageBackend):
         if "code" in args:
             return json.dumps({"error": "Use vault_action without Python. Close the protected tab before using code."})
         required = {"vault_action"}
-        if action == "goto":
+        if action in ("goto", "follow"):
             required.add("url")
         elif action == "click":
             required.add("text")
         text = args.get("text", "")
-        if (action not in ("goto", "click", "status", "snapshot", "close") or args.keys() != required
+        if (action not in ("goto", "follow", "click", "status", "snapshot", "close") or args.keys() != required
                 or (action == "click" and (not isinstance(text, str) or not text.strip() or len(text) > 128))):
             return json.dumps({"error": "Invalid vault_action or arguments"})
         if action == "close":
             self.close(task_id)
             return json.dumps({"closed": True})
-        if action == "goto":
+        if action in ("goto", "follow"):
             try:
                 check_debug()
                 text = args["url"]
@@ -217,6 +244,7 @@ class ByparrPages(BrowserPageBackend):
                 return json.dumps({"error": "Use HTTPS without credentials, ports or debugging"})
             if not is_safe_url(target):
                 return json.dumps({"error": "URL blocked by Hermes network policy"})
+        if action == "goto":
             with self.lock:
                 if self.stopped:
                     return json.dumps({"error": "ByparrPlus backend has shut down"})
@@ -225,8 +253,6 @@ class ByparrPages(BrowserPageBackend):
                     tab = self.tabs[task_id] = Tab(text)
                     tab.thread.start()
                     action = "open"  # Initial navigation is part of startup.
-                elif tab.origin != target:
-                    return json.dumps({"error": "Close the protected tab before switching origins"})
         else:
             tab = self.tabs.get(task_id)
         if not tab:

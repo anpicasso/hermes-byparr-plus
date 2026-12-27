@@ -30,7 +30,9 @@ def register(ctx):
                 "For login, start with vault_action=goto and the site's exact HTTPS URL, NOT code. "
                 "Verify the origin, use browser_vault list then fill, never pass secrets here. "
                 "Continue on that same tab with vault_action=click (text: exact button/link name), "
-                "snapshot, status, same-origin goto or close. Close before switching browsers. "
+                "snapshot, status, same-origin goto or close. If redirect_origin appears, verify it independently. "
+                "Only for expected SSO redirects, use vault_action=follow with url set to that exact HTTPS origin. "
+                "Recheck the page before filling. Close before switching browsers. "
                 "Use either vault_action or code, never both. For ordinary browsing only, provide code instead: "
                 "Python run as an async function by Hermes execute_code on the configured "
                 "backend, with its approvals and no nested Hermes tools. Control the "
@@ -46,8 +48,8 @@ def register(ctx):
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "vault_action": {"type": "string", "enum": ["goto", "click", "status", "snapshot", "close"]},
-                    "url": {"type": "string", "description": "Required only for vault_action=goto."},
+                    "vault_action": {"type": "string", "enum": ["goto", "follow", "click", "status", "snapshot", "close"]},
+                    "url": {"type": "string", "description": "HTTPS URL for goto; exact landing origin without path for follow."},
                     "text": {"type": "string", "maxLength": 128, "description": "Required only for vault_action=click."},
                     "code": {"type": "string"},
                     "timeout_s": {"type": "number", "maximum": 1800,
