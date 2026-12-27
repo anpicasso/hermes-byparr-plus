@@ -62,7 +62,7 @@ fi
 test ! -e ~/.hermes/plugins/byparr-plus && hermes plugins list --plain
 ```
 
-Expect one `enabled  bundled  0.2.0+vault.3  byparr-plus` row. If the backup already existed and the user copy remains, stop and pick a new backup path. From a separate shell outside the gateway, run `hermes gateway restart`, then open a new session and check that `byparr_exec` offers `vault_action` before using Vault.
+Expect one `enabled  bundled  0.2.0+vault.4  byparr-plus` row. If the backup already existed and the user copy remains, stop and pick a new backup path. From a separate shell outside the gateway, run `hermes gateway restart`, then open a new session and check that `byparr_exec` offers `vault_action` before using Vault.
 
 **Updates:** rebuild the complete package against each new Hermes revision in a fresh directory, test it, then switch both paths and restart. Do not update this edition with `hermes plugins update`. **Rollback:** remove only the added export and `byparr-vault.conf`, unset the variable, restore the backup to its original path if present, revert the added settings, run `systemctl --user daemon-reload` and restart the gateway.
 

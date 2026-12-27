@@ -151,7 +151,11 @@ class Tab:
                 if (!body || !body.checkVisibility()) return '';
                 if (body.querySelector('input[type=password], [autocomplete=one-time-code], [autocomplete^=cc-]')) {
                     return Array.from(body.querySelectorAll('button, a, [role=button]'))
-                        .filter(e => e.checkVisibility()).map(e => e.innerText).join('\\n');
+                        .filter(e => e.checkVisibility()).map(e => {
+                            // Undo CSS casing for exact clicks, never include extra hidden text.
+                            const shown = (e.innerText || '').trim(), label = e.textContent.trim();
+                            return shown.toLowerCase() === label.toLowerCase() ? label : shown;
+                        }).join('\\n');
                 }
                 return body.innerText;
             })()""", self.token)

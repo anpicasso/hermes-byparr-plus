@@ -19,7 +19,7 @@ else this.querySelector('.recaptcha-error').hidden = false">
 <div class="recaptcha-widget"><iframe srcdoc=""></iframe></div>
 <input name=email type=email autocomplete=username>
 <input name=password type=password autocomplete=current-password>
-<button type=submit>Sign in</button></form>"""
+<button type=submit style='text-transform:uppercase'>Sign in</button></form>"""
 
 
 async def reject_redirect(transport):
@@ -184,7 +184,7 @@ def run(root):
             assert vault("fill", handle=handles[SITE])["success"]
             tab = backend.tabs["one"]
             assert backend.evaluate("one", "location.origin", secret=False) == SITE
-            call("click", text="Sign in")
+            call("click", text=call("snapshot")["text"])
             tab.call(tab.page.wait_for_url, "https://app.test/return?code=private")
             pending = call("snapshot")
             assert pending["redirect_origin"] == "https://app.test" and "private" not in str(pending)
