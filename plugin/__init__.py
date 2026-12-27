@@ -5,7 +5,7 @@ def register(ctx):
     from .byparr_plus import exec_tool, middleware
     from .byparr_plus.vault import ByparrPages
 
-    pages = ByparrPages(ctx.get_config("vault_allowed_origins", []), ctx.redact_text)
+    pages = ByparrPages(ctx.redact_text)
     if ctx.register_browser_page_backend(pages) is None:
         raise RuntimeError("Hermes refused the Vault backend; use a reviewed bundled build or switch to main")
     ctx.on_unload(pages.shutdown)
@@ -27,7 +27,7 @@ def register(ctx):
         toolset="code_execution",
         schema={
             "description": (
-                "For login, start with vault_action=goto and an allowed HTTPS url, NOT code. "
+                "For login, start with vault_action=goto and the site's exact HTTPS URL, NOT code. "
                 "Verify the origin, use browser_vault list then fill, never pass secrets here. "
                 "Continue on that same tab with vault_action=click (text: exact button/link name), "
                 "snapshot, status, same-origin goto or close. Close before switching browsers. "

@@ -10,6 +10,7 @@ from threading import Lock, Thread
 from urllib.parse import urlsplit
 
 from agent.browser_page_backend import BrowserPageBackend
+from utils.url_safety import is_safe_url
 
 from .transport import connect
 
@@ -145,9 +146,9 @@ class Tab:
 class ByparrPages(BrowserPageBackend):
     name = "byparr-plus"
 
-    def __init__(self, allowed, redact):
+    def __init__(self, redact):
         self.redact = redact
-        self.allowed = allowed if isinstance(allowed, list) else []
+        self.stopped = False
         self.tabs = {}
         self.lock = Lock()
         self.checked = ContextVar("byparr_checked", default=None)
@@ -182,7 +183,7 @@ class ByparrPages(BrowserPageBackend):
 
     def shutdown(self):
         with self.lock:
-            self.allowed = []
+            self.stopped = True
             tasks = list(self.tabs)
         for task_id in tasks:
             self.close(task_id)
@@ -214,9 +215,11 @@ class ByparrPages(BrowserPageBackend):
                 target = origin(text)
             except (ValueError, RuntimeError):
                 return json.dumps({"error": "Use HTTPS without credentials, ports or debugging"})
+            if not is_safe_url(target):
+                return json.dumps({"error": "URL blocked by Hermes network policy"})
             with self.lock:
-                if target not in self.allowed:
-                    return json.dumps({"error": "Origin not allowed by byparr-plus"})
+                if self.stopped:
+                    return json.dumps({"error": "ByparrPlus backend has shut down"})
                 tab = self.tabs.get(task_id)
                 if tab is None:
                     tab = self.tabs[task_id] = Tab(text)

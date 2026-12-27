@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 SITE = "https://login.test"
+LOOKALIKE = SITE + ".evil.test"
 FORM = """<!doctype html><form onsubmit="event.preventDefault();
 if (this.email.value === 'person@example.test' && this.password.value.length === 40)
   {sessionStorage.setItem('session','yes'); this.replaceWith('Signed in ' + this.password.value)}
@@ -45,8 +46,7 @@ def run(root):
     bundle = root / "bundle"
     shutil.copytree(Path(__file__).parent / "plugin", bundle / "byparr-plus")
     os.environ.update(HERMES_HOME=str(home), HERMES_BUNDLED_PLUGINS=str(bundle))
-    (home / "config.yaml").write_text("plugins:\n  enabled: [byparr-plus]\n  entries:\n"
-        "    byparr-plus:\n      settings:\n        vault_allowed_origins: [https://login.test, https://another.test]\n")
+    (home / "config.yaml").write_text("plugins:\n  enabled: [byparr-plus]\n")
     from hermes_constants import get_hermes_home
     from hermes_cli.plugins import PluginManager, PluginContext
     from hermes_cli.plugins_manifest import PluginManifest
@@ -81,7 +81,7 @@ def run(root):
     password = secrets.token_hex(20)
     store = get_vault_store()
     login = {"identifier_type": "email", "identifier": "person@example.test", "password": password}
-    for site in [SITE, "https://another.test"]:
+    for site in [SITE, LOOKALIKE]:
         store.add_item("login", "test", login, origin=site)
 
     def call(action, task="one", **args):
@@ -99,16 +99,20 @@ def run(root):
     try:
         assert not backend.has_page("one")
         assert "error" in call("goto", task=None, url=SITE)
-        for url in ["http://login.test", SITE + ".evil.test", SITE + "@other.test", SITE + "\\@other.test"]:
+        for url in ["http://login.test", SITE + ":8443", SITE + "@other.test", SITE + "\\@other.test"]:
             assert "error" in call("goto", url=url)
         assert "error" in call("goto", url=SITE, code="anything")
         with patch.dict(os.environ, DEBUGP="1"):
             assert "error" in call("goto", url=SITE)
-        with patch.object(Page, "goto", local_form):
+        public_dns = [(2, 1, 6, "", ("93.184.216.34", 443))]
+        with patch.object(Page, "goto", local_form), patch("utils.url_safety._getaddrinfo", return_value=public_dns):
+            assert call("goto", url="https://unlisted.test").get("origin") == "https://unlisted.test"
+            assert call("close")["closed"]
+            assert "network policy" in call("goto", url="https://metadata.google.internal")["error"]
             assert call("goto", url=SITE)["password_visible"]
             assert not registry.get_entry("byparr_page")
             assert "Sign in" in call("snapshot")["text"]
-            assert "error" in call("goto", url="https://another.test")
+            assert "switching origins" in call("goto", url=LOOKALIKE)["error"]
             assert "error" in call("click", text="")
             assert "error" in call("snapshot", code="return await cookies()")
             assert "error" in call("snapshot", task="two")
@@ -126,7 +130,7 @@ def run(root):
             items = vault("list")
             assert items["success"], items
             handles = {item["origin"]: item["handle"] for item in items["items"]}
-            refused = vault("fill", handle=handles["https://another.test"])
+            refused = vault("fill", handle=handles[LOOKALIKE])
             assert not refused["success"] and "origin" in json.dumps(refused).lower(), refused
             filled = vault("fill", handle=handles[SITE])
             assert filled["success"] and filled["identifier_filled"], filled
@@ -160,6 +164,8 @@ def run(root):
     finally:
         manager.unload()
     assert not backend.tabs and backend_for_task("one") is None
+    with patch("utils.url_safety._getaddrinfo", return_value=public_dns):
+        assert "shut down" in backend.handle({"vault_action": "goto", "url": SITE}, task_id="one")
     print("PASS: byparr_exec, pinned transport, origin refusal, native fill, redaction, authenticated navigation, task isolation, cleanup and Python routing")
 
 

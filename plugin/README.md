@@ -8,16 +8,11 @@ One plugin (`byparr-plus`), one Byparr tool (`byparr_exec`). Use `vault_action` 
 
 1. Review and pin this branch. Include the contents of `plugin/` as `plugins/byparr-plus/` in your own trusted Hermes build (Hermes 1.0.4+ with the in-process `BrowserPageBackend` API, Python 3.11+, `playwright==1.61.0`). Do not install the `main` plugin alongside it. Enable the `code_execution` and browser tools, including native `browser_vault`.
 2. Run a trusted local [ByparrPlus server](../README.md#installing-the-server-byparrplus-while-the-upstream-pr-is-open). Vault navigation pins discovery to `http://127.0.0.1:8191/ws_endpoint` and the upgrade to `ws://127.0.0.1:9223/byparr`; redirects are rejected. `server_url` and `BYPARR_PLUS_URL` affect only ordinary browsing and middleware. Keep both ports private. Disable protocol debugging, tracing and recording on both ends. Trust the host, driver, server and destination site; loopback is not a sandbox against local processes.
-3. Merge these settings into your profile, preserving existing entries. No origins are permitted by default. Use exact lowercase HTTPS origins with no path, port or trailing slash. Start a fresh session after loading the build.
+3. Enable the plugin in your profile, preserving existing entries. Protected tabs accept HTTPS URLs with lowercase hostnames and no embedded credentials or explicit ports. Hermes checks the destination against its network policy. Each tab stays bound to its first origin, and Vault only fills logins for the exact saved origin. No per-site setup is needed. When upgrading, remove `vault_allowed_origins`; this version ignores it.
 
 ```yaml
 plugins:
   enabled: [byparr-plus]
-  entries:
-    byparr-plus:
-      settings:
-        vault_allowed_origins:
-          - "https://login.example.org"
 ```
 
 ## Private installation on Linux
@@ -58,7 +53,7 @@ For the gateway, run `systemctl --user edit --drop-in=byparr-vault.conf hermes-g
 Environment="HERMES_BUNDLED_PLUGINS=%h/.local/share/hermes-vault-bundle/plugins"
 ```
 
-Merge the YAML above into `~/.hermes/config.yaml`, **keeping other enabled plugins**. Replace the example origin with the exact origins you trust. Keep `plugins.isolation` at `in_process`. No new credential store is needed. A user copy overrides the packaged one, so back it up **outside** `plugins/`. Do not disable the shared `byparr-plus` ID.
+Merge the YAML above into `~/.hermes/config.yaml`, **keeping other enabled plugins**. Keep `plugins.isolation` at `in_process`. No new credential store is needed. A user copy overrides the packaged one, so back it up **outside** `plugins/`. Do not disable the shared `byparr-plus` ID.
 
 ```bash
 if test -d ~/.hermes/plugins/byparr-plus; then
@@ -67,7 +62,7 @@ fi
 test ! -e ~/.hermes/plugins/byparr-plus && hermes plugins list --plain
 ```
 
-Expect one `enabled  bundled  0.2.0+vault.1  byparr-plus` row. If the backup already existed and the user copy remains, stop and pick a new backup path. From a separate shell outside the gateway, run `hermes gateway restart`, then open a new session and check that `byparr_exec` offers `vault_action` before using Vault.
+Expect one `enabled  bundled  0.2.0+vault.2  byparr-plus` row. If the backup already existed and the user copy remains, stop and pick a new backup path. From a separate shell outside the gateway, run `hermes gateway restart`, then open a new session and check that `byparr_exec` offers `vault_action` before using Vault.
 
 **Updates:** rebuild the complete package against each new Hermes revision in a fresh directory, test it, then switch both paths and restart. Do not update this edition with `hermes plugins update`. **Rollback:** remove only the added export and `byparr-vault.conf`, unset the variable, restore the backup to its original path if present, revert the added settings, run `systemctl --user daemon-reload` and restart the gateway.
 
@@ -114,7 +109,6 @@ These are helper constraints, not a Python jail. Raw Python and Playwright have 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `vault_allowed_origins` | `[]` | Protected tab origins only |
 | `server_url` | `http://127.0.0.1:8191` | Ordinary browser and middleware URL (`BYPARR_PLUS_URL` wins) |
 | `auto_fallback` | `true` | web_extract retry |
 | `nudge_on_errors` | `true` | browser_exec pointer |
