@@ -1,5 +1,5 @@
 name: byparr-plus
-version: 0.2.0
+version: 0.3.0
 manifest_version: 2
 description: "byparr_exec runs Python through Hermes execute_code on the configured backend with Playwright access to ByparrPlus. Middleware retries web_extract error pages and points browser_exec failures to byparr_exec."
 author: Angello Picasso
@@ -21,6 +21,11 @@ config_schema:
     default: "http://127.0.0.1:8191"
     label: Byparr URL
     description: "Base URL of your Byparr or ByparrPlus instance. BYPARR_PLUS_URL overrides this for one host."
+  proxy:
+    type: str
+    default: ""
+    label: Context proxy
+    description: "Optional default egress proxy for this profile's browser contexts (http(s) or socks5:// URL, e.g. http://tailscale-proxy:1055 for a residential exit). Empty = direct. BYPARR_PROXY_URL overrides; each byparr_exec call can pass its own `proxy` argument instead."
   auto_fallback:
     type: bool
     default: true
