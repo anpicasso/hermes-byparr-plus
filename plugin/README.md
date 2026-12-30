@@ -4,6 +4,10 @@
 
 One plugin (`byparr-plus`), one Byparr tool (`byparr_exec`). Use `vault_action` from the first navigation for login and continue on the same protected tab after `browser_vault` fills the form. Use `code` for ordinary Playwright work **outside** the protected tab. The two paths do not share tabs, cookies or storage: unrestricted Python could intercept credentials even before a fill.
 
+## Why Vault support lives on a separate branch
+
+The catalog edition (`main`) runs `byparr_exec` through `execute_code`. It does **not** receive Vault credentials. The [hermes-vault-compatible branch](https://github.com/anpicasso/hermes-byparr-plus/tree/hermes-vault-compatible) keeps the same plugin and tool, but adds a protected tab for Hermes's native `browser_vault`. Arbitrary Python cannot control that tab.
+
 ## Build and configuration
 
 1. Review and pin this branch. Include the contents of `plugin/` as `plugins/byparr-plus/` in your own trusted Hermes build (Hermes 1.0.4+ with the in-process `BrowserPageBackend` API, Python 3.11+, `playwright==1.61.0`). Do not install the `main` plugin alongside it. Enable the `code_execution` and browser tools, including native `browser_vault`.
@@ -96,6 +100,7 @@ return {"title": await page.title(), "image": await screenshot("example.png")}
 - Available: `asyncio`, raw Playwright `browser`, `context`, `page`, and async `goto`, `back`, `click`, `fill`, `press`, `snapshot`, `evaluate`, `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`.
 - The kernel reuses its event loop and browser connection for the session. A new connection is announced. Kernel reset, eviction, disconnect, backend changes or a remote one-shot runner can lose cookies and tabs. Hermes owns kernel shutdown; the Python path keeps no browser object in the gateway.
 - `timeout_s` defaults to 180 seconds (positive, at most 1800). It bounds cooperative async work; Hermes’s own hard execution deadline still applies. Approval prompts may name `execute_code`.
+- **Proxy (per-session egress):** the optional `proxy` argument (http(s) or socks5:// URL without credentials, query or fragment) makes this session's context egress through it — `browser.newContext(proxy=...)` on the shared Firefox, so different sessions/gateways can use different exits concurrently. Default comes from the plugin's `proxy` setting (Settings page or `~/.hermes/config.yaml` `plugins.entries.byparr-plus.settings.proxy`); env `BYPARR_PROXY_URL` overrides the config. ByparrPlus itself needs no proxy: pass none and the session goes direct. Changing a session's proxy recreates its context (cookies and tabs of that session are lost).
 
 ### Ordinary Python: security and data flow
 

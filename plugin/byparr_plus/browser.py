@@ -26,6 +26,9 @@ class _Session:
 
     def __init__(self, key: tuple) -> None:
         self.key = key
+        # ponytail: per-session egress — the proxy is a CONTEXT setting
+        # (new_context(proxy=...)); the shared Firefox stays proxy-less.
+        self.proxy_server: str | None = key[2] if len(key) > 2 else None
         self.max_pages = DEFAULT_MAX_PAGES
         self.browser: Any = None
         self.context: Any = None
@@ -55,7 +58,12 @@ class _Session:
         endpoint = await asyncio.to_thread(self._endpoint)
         self.playwright = await async_playwright().start()
         self.browser = await self.playwright.firefox.connect(endpoint, timeout=DEFAULT_TIMEOUT_MS)
-        self.context = self.browser.contexts[0] if self.browser.contexts else await self.browser.new_context()
+        if self.proxy_server:
+            # Never reuse a pre-existing context: it was created with a
+            # different (or no) proxy and its cookies are not ours.
+            self.context = await self.browser.new_context(proxy={"server": self.proxy_server})
+        else:
+            self.context = self.browser.contexts[0] if self.browser.contexts else await self.browser.new_context()
         pages = self.context.pages
         self.page = pages[0] if pages else await self.context.new_page()
         return True

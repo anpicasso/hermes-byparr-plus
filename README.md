@@ -2,7 +2,17 @@
 
 **Not installable through the Hermes plugin catalog.** This is `hermes-vault-compatible`, not [the standard release](https://github.com/anpicasso/hermes-byparr-plus/tree/main). The catalog lists the standard `community` edition only. This branch will not be submitted as a community catalog installation: [Hermes requires](https://hermesagent.com/docs/developer-guide/browser-vault-plugin#browser-page-backends) a bundled page backend or a `verified`/`official` catalog installation at its reviewed pin. A Git URL, local user plugin or `--ref` cannot authorize it. Registration fails if Hermes refuses the backend.
 
+<<<<<<< HEAD
 One plugin (`byparr-plus`), one Byparr tool (`byparr_exec`). Use `vault_action` from the first navigation for login and continue on the same protected tab after `browser_vault` fills the form. Use `code` for ordinary Playwright work **outside** the protected tab. The two paths do not share tabs, cookies or storage: unrestricted Python could intercept credentials even before a fill.
+=======
+## Why Vault support lives on a separate branch
+
+The catalog edition (`main`) runs `byparr_exec` through `execute_code`. It does **not** receive Vault credentials. The [hermes-vault-compatible branch](https://github.com/anpicasso/hermes-byparr-plus/tree/hermes-vault-compatible) keeps the same plugin and tool, but adds a protected tab for Hermes’s native `browser_vault`. Arbitrary Python cannot control that tab.
+
+**The Vault edition is not available through the catalog.** ByparrPlus is a `community` plugin. [Hermes only authorizes page backends](https://hermesagent.com/docs/developer-guide/browser-vault-plugin#browser-page-backends) bundled with Hermes or installed at a reviewed `verified` or `official` catalog pin. Installing a branch with `--ref` does not qualify. The separate branch is for operators who review and bundle it in their own Hermes build.
+
+## What changed in 0.2.0
+>>>>>>> main
 
 See [build requirements](plugin/README.md#build-and-configuration), [private installation on Linux, upgrades and rollback](plugin/README.md#private-installation-on-linux) and [sign-in](plugin/README.md#sign-in-and-keep-browsing). Do not install a second plugin or change Hermes’s trust policy.
 

@@ -71,9 +71,17 @@ def byparr_exec(ctx, settings: Settings, args: dict, *, task_id=None, session_id
     except ValueError:
         return json.dumps({"error": "Use an HTTP(S) server_url without credentials, query or fragment"})
     cap = settings.int_key("max_pages_per_session") or DEFAULTS["max_pages_per_session"]
+    proxy = str(args.get("proxy") or "").strip() or settings.proxy()
+    try:
+        parsed = urlsplit(proxy)
+        if proxy and (parsed.scheme not in ("http", "https", "socks5") or not parsed.hostname
+                      or parsed.username is not None or parsed.query or parsed.fragment):
+            raise ValueError
+    except ValueError:
+        return json.dumps({"error": "proxy must be an http(s) or socks5 URL without credentials, query or fragment"})
     # Explicit [] grants no nested RPC tools. Never fall back to running code here.
     raw = ctx.dispatch_tool(
-        "execute_code", {"code": _cell(code, (owner, url), cap, timeout)},
+        "execute_code", {"code": _cell(code, (owner, url, proxy), cap, timeout)},
         task_id=task_id or owner, session_id=session_id, conversation_id=conversation_id, enabled_tools=[],
     )
     return _result(raw)
