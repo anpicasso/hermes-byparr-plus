@@ -36,6 +36,7 @@ return {"title": await page.title(), "image": await screenshot("example.png")}
 - Available: `asyncio`, raw Playwright `browser`, `context`, `page`, and async `goto`, `back`, `click`, `fill`, `press`, `snapshot`, `evaluate`, `screenshot`, `cookies`, `tabs`, `new_tab`, `wait_for`.
 - The kernel reuses its event loop and browser connection for the session. A new connection is announced. Kernel reset, eviction, disconnect, backend changes or a remote one-shot runner can lose cookies and tabs. Hermes owns kernel shutdown; the plugin keeps no browser object in the gateway.
 - `timeout_s` defaults to 180 seconds (positive, at most 1800). It bounds cooperative async work; Hermes’s own hard execution deadline still applies. Approval prompts may name `execute_code`.
+- **Proxy (per-session egress):** the optional `proxy` argument (http(s) or socks5:// URL without credentials, query or fragment) makes this session's context egress through it — `browser.newContext(proxy=...)` on the shared Firefox, so different sessions/gateways can use different exits concurrently. Default comes from the plugin's `proxy` setting (Settings page or `~/.hermes/config.yaml` `plugins.entries.byparr-plus.settings.proxy`); env `BYPARR_PROXY_URL` overrides the config. ByparrPlus itself needs no proxy: pass none and the session goes direct. Changing a session's proxy recreates its context (cookies and tabs of that session are lost).
 
 ## Security and data flow
 

@@ -11,6 +11,7 @@ from typing import Any, Dict
 
 DEFAULTS: Dict[str, Any] = {
     "server_url": "http://127.0.0.1:8191",
+    "proxy": "",
     "auto_fallback": True,
     "nudge_on_errors": True,
     "max_result_chars": 20000,
@@ -42,6 +43,14 @@ class Settings:
 
     def server_url(self) -> str:
         return str(self.get("server_url")).rstrip("/")
+
+    def proxy(self) -> str:
+        """Default context proxy, empty for direct egress. BYPARR_PROXY_URL overrides."""
+        value = str(self.get("proxy") or "").strip()
+        env = os.environ.get("BYPARR_PROXY_URL")
+        if env is not None:
+            value = env.strip()
+        return value.rstrip("/")
 
     def bool_key(self, key: str) -> bool:
         value = self.get(key)

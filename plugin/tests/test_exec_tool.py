@@ -56,6 +56,43 @@ def test_result_keeps_hermes_metadata_and_separates_print_from_return():
     assert json.loads(exec_tool._result(json.dumps(reply))) == reply
 
 
+def test_proxy_argument_validates_before_dispatch():
+    calls = []
+
+    def accept(name, args, **kwargs):
+        calls.append(args["code"])
+        return json.dumps({"status": "success", "output": ""})
+
+    result = exec_tool.byparr_exec(SimpleNamespace(dispatch_tool=accept), Settings(),
+                                   {"code": "pass", "proxy": "socks5://nord-proxy:8888"}, session_id="a")
+    assert "error" not in json.loads(result)
+    assert "('a', 'http://127.0.0.1:8191', 'socks5://nord-proxy:8888')" in calls[0]
+
+    for bad in ("ftp://x", "http://user:pass@p", "socks5://p?x", "notaurl"):
+        result = exec_tool.byparr_exec(SimpleNamespace(dispatch_tool=accept), Settings(),
+                                       {"code": "pass", "proxy": bad}, session_id="a")
+        assert "error" in json.loads(result) and "socks5" in json.loads(result)["error"]
+    assert len(calls) == 1  # invalid proxies never reach the kernel
+
+
+def test_config_proxy_is_the_default_and_env_wins(monkeypatch):
+    ctx = SimpleNamespace(get_config=lambda key, default: "http://tailscale-proxy:1055" if key == "proxy" else default)
+    assert Settings(ctx).proxy() == "http://tailscale-proxy:1055"
+    monkeypatch.setenv("BYPARR_PROXY_URL", "socks5://nord-proxy:8888")
+    assert Settings(ctx).proxy() == "socks5://nord-proxy:8888"
+    calls = []
+
+    def accept(name, args, **kwargs):
+        calls.append(args["code"])
+        return json.dumps({"status": "success", "output": ""})
+
+    monkeypatch.delenv("BYPARR_PROXY_URL")
+    result = exec_tool.byparr_exec(SimpleNamespace(dispatch_tool=accept), Settings(ctx),
+                                   {"code": "pass"}, session_id="a")
+    assert "error" not in json.loads(result)
+    assert "'http://tailscale-proxy:1055'" in calls[0]
+
+
 def test_screenshot_only_writes_fresh_backend_files(tmp_path, monkeypatch):
     state = _fake_session_state()
     monkeypatch.setattr(browser.tempfile, "tempdir", str(tmp_path))
