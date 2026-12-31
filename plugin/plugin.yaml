@@ -1,4 +1,4 @@
 name: byparr-plus
-version: 0.3.1+vault.6
+version: 0.3.2+vault.7
 manifest_version: 2
 description: "Bundled builds only. byparr_exec offers ordinary Python browsing or task-scoped ByparrPlus controls for native browser_vault. Not the catalog edition."
