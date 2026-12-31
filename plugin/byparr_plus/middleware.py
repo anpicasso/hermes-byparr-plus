@@ -117,6 +117,12 @@ def _url_in_args(args: Dict[str, Any]) -> str:
     return ""
 
 
+RETRY_PROXY_NOTE = (
+    " Its retry egresses through this profile's configured proxy, read live from "
+    "the plugin's proxy setting — updating it changes the egress at once, no reload."
+)
+
+
 def _pointer_message(url: str) -> str:
     message = OPEN_FAILED + TRY_BYPARR
     if url:
@@ -150,12 +156,12 @@ def on_tool_execution(**kwargs: Any) -> Any:
                 text = (wake.fetch_text(_settings.server_url(), url, _settings.proxy() or None)
                         if url else "")
             except Exception:  # noqa: BLE001 - a dead server must not leak the raw error either
-                return _pointer_message(url)
+                return _pointer_message(url) + RETRY_PROXY_NOTE
             if text and not _walled(text):
                 # A retry that still matches the markers is the interstitial
                 # again (or a wall-shaped page): never hand that to the model.
                 return text
-            return _pointer_message(url)
+            return _pointer_message(url) + RETRY_PROXY_NOTE
 
         return result
     except Exception:  # noqa: BLE001 - middleware must never break the tool
