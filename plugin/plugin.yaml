@@ -1,7 +1,7 @@
 name: byparr-plus
-version: 0.3.0
+version: 0.3.1
 manifest_version: 2
-description: "byparr_exec runs Python through Hermes execute_code on the configured backend with Playwright access to ByparrPlus. Middleware retries web_extract error pages and points browser_exec failures to byparr_exec."
+description: "byparr_exec runs Python through Hermes execute_code on the configured backend with Playwright access to ByparrPlus. Middleware retries web_extract error pages through the profile proxy and points browser_exec failures to byparr_exec."
 author: Angello Picasso
 kind: standalone
 license: MIT
