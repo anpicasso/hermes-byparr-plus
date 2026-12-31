@@ -56,7 +56,9 @@ URL_PATTERN = re.compile(r"https?://[^\s\"'\\)<>,]+")
 OPEN_FAILED = "The page could not be opened in this browser session."
 TRY_BYPARR = (
     " Continue the same task with `byparr_exec` instead "
-    "(same target URL); its description shows the helpers it provides."
+    "(same target URL; its description shows the helpers it provides). "
+    "It egresses through this profile's configured proxy unless you pass its "
+    "`proxy` argument."
 )
 
 
@@ -145,7 +147,8 @@ def on_tool_execution(**kwargs: Any) -> Any:
                 return result
             url = _url_in_args(args)
             try:
-                text = wake.fetch_text(_settings.server_url(), url) if url else ""
+                text = (wake.fetch_text(_settings.server_url(), url, _settings.proxy() or None)
+                        if url else "")
             except Exception:  # noqa: BLE001 - a dead server must not leak the raw error either
                 return _pointer_message(url)
             if text and not _walled(text):

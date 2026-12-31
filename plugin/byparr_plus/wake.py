@@ -62,18 +62,21 @@ def html_to_text(html: str) -> str:
     return extractor.text()
 
 
-def fetch_text(base_url: str, url: str, max_timeout_ms: int = 45_000) -> str:
+def fetch_text(base_url: str, url: str, proxy: str | None = None, max_timeout_ms: int = 45_000) -> str:
     """One URL through POST /v1; its extracted text, or "" when the server fails.
 
     ``/v1`` is the one-shot solver endpoint: the server waits out interstitial
     pages before returning, so the text is the final document, not a challenge.
     A non-200 target status still returns the document (web_extract's callers
     judge the content); a transport or API failure returns "".
+    ``proxy`` rides along as the server's X-Proxy-Server header so the retry
+    egresses like byparr_exec does; None keeps the server's own default.
     """
+    headers = {"Content-Type": "application/json", **({"X-Proxy-Server": proxy} if proxy else {})}
     request = urllib.request.Request(
         base_url.rstrip("/") + "/v1",
         data=json.dumps({"url": url, "maxTimeout": max_timeout_ms}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:
