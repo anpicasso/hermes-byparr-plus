@@ -1,48 +1,4 @@
 name: byparr-plus
-version: 0.3.0+vault.5
+version: 0.3.1+vault.6
 manifest_version: 2
 description: "Bundled builds only. byparr_exec offers ordinary Python browsing or task-scoped ByparrPlus controls for native browser_vault. Not the catalog edition."
-author: Angello Picasso
-kind: standalone
-license: MIT
-tags: [byparr, browser, web-access, scraping, playwright]
-provides_tools:
-  - byparr_exec
-provides_hooks: [on_session_end]
-provides_middleware:
-  - tool_execution
-requires_env: []
-requires_hermes: ">=1.0.4"
-python_dependencies:
-  - "playwright==1.61.0"
-config_schema:
-  server_url:
-    type: str
-    default: "http://127.0.0.1:8191"
-    label: Byparr URL
-    description: "Base URL for ordinary Python and middleware only. BYPARR_PLUS_URL overrides this for one host."
-  proxy:
-    type: str
-    default: ""
-    label: Context proxy
-    description: "Optional default egress proxy for this profile's browser contexts (http(s) or socks5:// URL, e.g. http://tailscale-proxy:1055 for a residential exit). Empty = direct. BYPARR_PROXY_URL overrides; each byparr_exec call can pass its own `proxy` argument instead."
-  auto_fallback:
-    type: bool
-    default: true
-    label: web_extract retry
-    description: "When a web_extract result is an error page (HTTP 403 and similar), fetch that URL once more through the server's full-browser rendering and return the page text; if the retry fails too, return a plain open-failed error."
-  nudge_on_errors:
-    type: bool
-    default: true
-    label: browser_exec pointer
-    description: "When a browser_exec result is an error page of the same kind, replace it with a plain error that names the target URL and byparr_exec. The interaction is not replayed elsewhere."
-  max_result_chars:
-    type: int
-    default: 20000
-    label: Result scan cap
-    description: "Only the first N characters of a tool result are scanned for error markers."
-  max_pages_per_session:
-    type: int
-    default: 5
-    label: Browser tab limit
-    description: "After new_tab the oldest inactive pages above this limit are closed."
