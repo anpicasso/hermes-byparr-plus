@@ -146,9 +146,15 @@ def test_middleware_skips_gracefully_when_next_call_is_not_callable():
 
 
 def test_no_wall_vocabulary_in_the_fixed_texts():
-    for text in (middleware.TRY_BYPARR, middleware.OPEN_FAILED):
+    for text in (middleware.TRY_BYPARR, middleware.OPEN_FAILED, middleware.RETRY_PROXY_NOTE):
         assert not any(word in text.lower() for word in FORBIDDEN)
     assert "proxy" in middleware.TRY_BYPARR and "`proxy`" in middleware.TRY_BYPARR
+
+
+def test_the_web_extract_pointer_names_the_live_proxy_but_the_browser_one_does_not(monkeypatch):
+    monkeypatch.setattr(wake, "fetch_text", lambda base, url, proxy=None: "")
+    assert "read live" in run("web_extract", {"url": URL}, WALLED)   # the retry's egress is switchable
+    assert "read live" not in run("browser_exec", {"code": "print(page.content())"}, WALLED)
 
 
 def test_fetch_text_sends_the_profile_proxy_and_none_keeps_default(monkeypatch):
